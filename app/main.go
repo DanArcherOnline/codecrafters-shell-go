@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 )
@@ -47,6 +48,15 @@ func main() {
 			continue
 		}
 
+		_, ok := findExecutablePath(commandName)
+		if ok {
+			cmd := exec.Command(commandName, commandArgs...)
+			cmd.Stdout = os.Stdout
+			cmd.Stderr = os.Stderr
+			cmd.Run()
+			continue
+		}
+
 		fmt.Println(command + ": command not found")
 	}
 }
@@ -76,17 +86,25 @@ func type_(args []string) {
 		return
 	}
 
+	filePath, ok := findExecutablePath(commandName)
+	if ok {
+		fmt.Println(commandName + " is " + filePath)
+		return
+	}
+
+	fmt.Println(commandName + ": not found")
+}
+
+func findExecutablePath(commandName string) (string, bool) {
 	path := os.Getenv("PATH")
 	pathParts := strings.Split(path, string(os.PathListSeparator))
 	for _, pathPart := range pathParts {
 		filePath := pathPart + "/" + commandName
 		if isExecutable(filePath) {
-			fmt.Println(commandName + " is " + filePath)
-			return
+			return filePath, true
 		}
 	}
-
-	fmt.Println(args[0] + ": not found")
+	return "", false
 }
 
 func isExecutable(path string) bool {
