@@ -8,12 +8,19 @@ import (
 	"strings"
 )
 
-var COMMANDS = map[string]func([]string){
-	"exit": exit,
-	"echo": echo,
+var COMMANDS map[string]func([]string)
+
+func initBuiltins() {
+	COMMANDS = map[string]func([]string){
+		"exit": exit,
+		"echo": echo,
+		"type": typeCommand,
+	}
 }
 
 func main() {
+	initBuiltins()
+
 	for {
 		fmt.Fprint(os.Stdout, "$ ")
 		command, err := bufio.NewReader(os.Stdin).ReadString('\n')
@@ -59,4 +66,14 @@ func exit(args []string) {
 func echo(args []string) {
 	commandArgsString := strings.Join(args, " ")
 	fmt.Println(commandArgsString)
+}
+
+func typeCommand(args []string) {
+	_, ok := COMMANDS[args[0]]
+	if ok {
+		fmt.Println(args[0] + " is a shell builtin")
+		return
+	}
+
+	fmt.Println(args[0] + ": not found")
 }
