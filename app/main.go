@@ -14,7 +14,7 @@ func initBuiltins() {
 	COMMANDS = map[string]func([]string){
 		"exit": exit,
 		"echo": echo,
-		"type": typeCommand,
+		"type": type_,
 	}
 }
 
@@ -68,12 +68,33 @@ func echo(args []string) {
 	fmt.Println(commandArgsString)
 }
 
-func typeCommand(args []string) {
-	_, ok := COMMANDS[args[0]]
+func type_(args []string) {
+	commandName := args[0]
+	_, ok := COMMANDS[commandName]
 	if ok {
-		fmt.Println(args[0] + " is a shell builtin")
+		fmt.Println(commandName + " is a shell builtin")
 		return
 	}
 
+	path := os.Getenv("PATH")
+	pathParts := strings.Split(path, string(os.PathListSeparator))
+	for _, pathPart := range pathParts {
+		filePath := pathPart + "/" + commandName
+		if isExecutable(filePath) {
+			fmt.Println(commandName + " is " + filePath)
+			return
+		}
+	}
+
 	fmt.Println(args[0] + ": not found")
+}
+
+func isExecutable(path string) bool {
+	info, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+
+	mode := info.Mode()
+	return mode.IsRegular() && (mode.Perm()&0111 != 0)
 }
