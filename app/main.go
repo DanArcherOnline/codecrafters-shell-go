@@ -5,113 +5,215 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
 
-var COMMANDS map[string]func([]string)
+type CommandFunc func([]string) (string, error)
 
-func initBuiltins() {
-	COMMANDS = map[string]func([]string){
-		"exit": exit,
-		"echo": echo,
-		"type": type_,
-		"pwd":  printWorkingDirectory,
-		"cd":   changeDirectory,
+type Shell struct {
+	builtins map[string]CommandFunc
+	reader   *bufio.Reader
+}
+
+func NewShell() *Shell {
+	s := &Shell{
+		reader: bufio.NewReader(os.Stdin),
+	}
+	s.initBuiltins()
+	return s
+}
+
+func (s *Shell) initBuiltins() {
+	s.builtins = map[string]CommandFunc{
+		"exit": s.exitCommand,
+		"echo": s.echoCommand,
+		"type": s.typeCommand,
+		"pwd":  s.pwdCommand,
+		"cd":   s.cdCommand,
 	}
 }
 
-func main() {
-	initBuiltins()
-
+func (s *Shell) REPL() {
 	for {
-		fmt.Fprint(os.Stdout, "$ ")
-		command, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		input := s.read()
+		if input == "" {
+			continue
+		}
+
+		output := s.eval(input)
+		s.print(output)
+	}
+}
+
+func (s *Shell) read() string {
+	fmt.Fprint(os.Stdout, "$ ")
+
+	input, err := s.reader.ReadString('\n')
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Error reading input:", err)
+		os.Exit(1)
+	}
+	return strings.TrimSpace(input)
+}
+
+func (s *Shell) eval(input string) string {
+	parts := s.parseCommand(input)
+	if len(parts) == 0 {
+		return ""
+	}
+
+	commandName := parts[0]
+	args := parts[1:]
+
+	if builtinFunc, exists := s.builtins[commandName]; exists {
+		output, err := builtinFunc(args)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "Error reading input:", err)
-			os.Exit(1)
+			return err.Error()
 		}
+		return output
+	}
 
-		command = strings.TrimSpace(command)
-		commandParts := strings.Split(command, " ")
-		if len(commandParts) == 0 {
-			continue
-		}
+	if output, ok := s.executeExternalCommand(commandName, args); ok {
+		return output
+	}
 
-		if command == "" {
-			continue
-		}
+	return fmt.Sprintf("%s: command not found", commandName)
+}
 
-		for i, part := range commandParts {
-			if part == "~" {
-				commandParts[i] = os.Getenv("HOME")
-			}
-		}
-
-		commandName := commandParts[0]
-		commandArgs := commandParts[1:]
-
-		if command, ok := COMMANDS[commandName]; ok {
-			command(commandArgs)
-			continue
-		}
-
-		_, ok := findExecutablePath(commandName)
-		if ok {
-			cmd := exec.Command(commandName, commandArgs...)
-			cmd.Stdout = os.Stdout
-			cmd.Stderr = os.Stderr
-			cmd.Run()
-			continue
-		}
-
-		fmt.Println(command + ": command not found")
+func (s *Shell) print(output string) {
+	if output != "" {
+		fmt.Println(output)
 	}
 }
 
-func exit(args []string) {
+func (s *Shell) parseCommand(input string) []string {
+	parts := strings.Split(input, " ")
+
+	// Expand tilde to home directory
+	homeDir := os.Getenv("HOME")
+	for i, part := range parts {
+		if part == "~" {
+			parts[i] = homeDir
+		}
+	}
+
+	return parts
+}
+
+func (s *Shell) executeExternalCommand(commandName string, args []string) (string, bool) {
+	execPath, found := findExecutablePath(commandName)
+	if !found {
+		return "", false
+	}
+
+	cmd := exec.Command(execPath, args...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+
+	if err := cmd.Run(); err != nil {
+		return fmt.Sprintf("Error executing %s: %v", commandName, err), true
+	}
+
+	return "", true
+}
+
+func (s *Shell) exitCommand(args []string) (string, error) {
 	exitCode := 0
+
 	if len(args) > 0 {
-		exitCode, err := strconv.Atoi(args[0])
-		if err != nil || (exitCode != 0 && exitCode != 1) {
-			fmt.Println("Error parsing exit code: " + args[0])
-			return
+		code, err := strconv.Atoi(args[0])
+		if err != nil || (code != 0 && code != 1) {
+			return "", fmt.Errorf("exit: invalid exit code: %s", args[0])
 		}
+		exitCode = code
 	}
+
 	os.Exit(exitCode)
+	return "", nil
 }
 
-func echo(args []string) {
-	commandArgsString := strings.Join(args, " ")
-	fmt.Println(commandArgsString)
+func (s *Shell) echoCommand(args []string) (string, error) {
+	output := strings.Join(args, " ")
+	return output, nil
 }
 
-func type_(args []string) {
+// typeCommand handles the 'type' command
+func (s *Shell) typeCommand(args []string) (string, error) {
+	if len(args) == 0 {
+		return "", nil
+	}
+
 	commandName := args[0]
-	_, ok := COMMANDS[commandName]
-	if ok {
-		fmt.Println(commandName + " is a shell builtin")
-		return
+
+	if _, exists := s.builtins[commandName]; exists {
+		return fmt.Sprintf("%s is a shell builtin", commandName), nil
 	}
 
-	filePath, ok := findExecutablePath(commandName)
-	if ok {
-		fmt.Println(commandName + " is " + filePath)
-		return
+	if execPath, found := findExecutablePath(commandName); found {
+		return fmt.Sprintf("%s is %s", commandName, execPath), nil
 	}
 
-	fmt.Println(commandName + ": not found")
+	return fmt.Sprintf("%s: not found", commandName), nil
+}
+
+func (s *Shell) pwdCommand(args []string) (string, error) {
+	if len(args) > 0 {
+		return "", fmt.Errorf("pwd: too many arguments")
+	}
+
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", fmt.Errorf("pwd: %v", err)
+	}
+
+	return dir, nil
+}
+
+func (s *Shell) cdCommand(args []string) (string, error) {
+	if len(args) == 0 {
+		return "", fmt.Errorf("cd: missing directory argument")
+	}
+
+	if len(args) > 1 {
+		return "", fmt.Errorf("cd: too many arguments")
+	}
+
+	targetPath := args[0]
+
+	// Validate path exists and is a directory
+	info, err := os.Stat(targetPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", fmt.Errorf("cd: %s: No such file or directory", targetPath)
+		}
+		return "", fmt.Errorf("cd: %s: %v", targetPath, err)
+	}
+
+	if !info.IsDir() {
+		return "", fmt.Errorf("cd: %s: Not a directory", targetPath)
+	}
+
+	// Change directory
+	if err := os.Chdir(targetPath); err != nil {
+		return "", fmt.Errorf("cd: %s: %v", targetPath, err)
+	}
+
+	return "", nil
 }
 
 func findExecutablePath(commandName string) (string, bool) {
-	path := os.Getenv("PATH")
-	pathParts := strings.Split(path, string(os.PathListSeparator))
-	for _, pathPart := range pathParts {
-		filePath := pathPart + "/" + commandName
-		if isExecutable(filePath) {
-			return filePath, true
+	pathEnv := os.Getenv("PATH")
+	pathDirs := strings.Split(pathEnv, string(os.PathListSeparator))
+
+	for _, dir := range pathDirs {
+		fullPath := filepath.Join(dir, commandName)
+		if isExecutable(fullPath) {
+			return fullPath, true
 		}
 	}
+
 	return "", false
 }
 
@@ -125,42 +227,7 @@ func isExecutable(path string) bool {
 	return mode.IsRegular() && (mode.Perm()&0111 != 0)
 }
 
-func printWorkingDirectory(args []string) {
-	if len(args) > 0 {
-		fmt.Println("pwd: too many arguments")
-		return
-	}
-
-	dir, err := os.Getwd()
-	if err != nil {
-		fmt.Println("Error getting working directory: " + err.Error())
-		return
-	}
-	fmt.Println(dir)
-}
-
-func changeDirectory(args []string) {
-	if len(args) > 1 {
-		fmt.Println("cd: too many arguments")
-		return
-	}
-
-	path := args[0]
-
-	info, err := os.Stat(path)
-	if err != nil {
-		fmt.Println("cd: " + path + ": No such file or directory")
-		return
-	}
-
-	if !info.IsDir() {
-		fmt.Println("cd: " + path + ": Not a directory")
-		return
-	}
-
-	err = os.Chdir(path)
-	if err != nil {
-		fmt.Println("cd: " + path + ": " + err.Error())
-		return
-	}
+func main() {
+	shell := NewShell()
+	shell.REPL()
 }
