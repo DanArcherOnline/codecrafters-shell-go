@@ -17,6 +17,7 @@ func initBuiltins() {
 		"echo": echo,
 		"type": type_,
 		"pwd":  printWorkingDirectory,
+		"cd":   changeDirectory,
 	}
 }
 
@@ -130,4 +131,29 @@ func printWorkingDirectory(args []string) {
 		return
 	}
 	fmt.Println(dir)
+}
+
+func changeDirectory(args []string) {
+	if len(args) > 1 {
+		fmt.Println("cd: too many arguments")
+		return
+	}
+
+	path := args[0]
+	info, err := os.Stat(path)
+	if err != nil {
+		fmt.Println("cd: " + path + ": No such file or directory")
+		return
+	}
+
+	if !info.IsDir() {
+		fmt.Println("cd: " + path + ": Not a directory")
+		return
+	}
+
+	err = os.Chdir(path)
+	if err != nil {
+		fmt.Println("cd: " + path + ": " + err.Error())
+		return
+	}
 }
