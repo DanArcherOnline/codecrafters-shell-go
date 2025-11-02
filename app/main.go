@@ -16,6 +16,7 @@ func initBuiltins() {
 		"exit": exit,
 		"echo": echo,
 		"type": type_,
+		"pwd":  printWorkingDirectory,
 	}
 }
 
@@ -115,4 +116,18 @@ func isExecutable(path string) bool {
 
 	mode := info.Mode()
 	return mode.IsRegular() && (mode.Perm()&0111 != 0)
+}
+
+func printWorkingDirectory(args []string) {
+	if len(args) > 0 {
+		fmt.Println("pwd: too many arguments")
+		return
+	}
+
+	dir, err := os.Getwd()
+	if err != nil {
+		fmt.Println("Error getting working directory: " + err.Error())
+		return
+	}
+	fmt.Println(dir)
 }
