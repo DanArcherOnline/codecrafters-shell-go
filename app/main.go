@@ -42,6 +42,12 @@ func main() {
 			continue
 		}
 
+		for i, part := range commandParts {
+			if part == "~" {
+				commandParts[i] = os.Getenv("HOME")
+			}
+		}
+
 		commandName := commandParts[0]
 		commandArgs := commandParts[1:]
 
@@ -140,6 +146,7 @@ func changeDirectory(args []string) {
 	}
 
 	path := args[0]
+
 	info, err := os.Stat(path)
 	if err != nil {
 		fmt.Println("cd: " + path + ": No such file or directory")
