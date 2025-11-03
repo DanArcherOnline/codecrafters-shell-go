@@ -91,20 +91,20 @@ func (s *Shell) print(output string) {
 func (s *Shell) parseCommand(input string) []string {
 	var parts []string
 	var current strings.Builder
-	inQuote := false
+	inSingleQuote := false
+	inDoubleQuote := false
 
 	for _, char := range input {
-		if char == '\'' {
-			// Toggle quote mode, don't add the quote itself
-			inQuote = !inQuote
-		} else if char == ' ' && !inQuote {
-			// Space outside quotes = word boundary
+		if char == '\'' && !inDoubleQuote {
+			inSingleQuote = !inSingleQuote
+		} else if char == '"' && !inSingleQuote {
+			inDoubleQuote = !inDoubleQuote
+		} else if char == ' ' && (!inSingleQuote && !inDoubleQuote) {
 			if current.Len() > 0 {
 				parts = append(parts, current.String())
 				current.Reset()
 			}
 		} else {
-			// Everything else gets added to current word
 			current.WriteRune(char)
 		}
 	}
@@ -113,7 +113,6 @@ func (s *Shell) parseCommand(input string) []string {
 		parts = append(parts, current.String())
 	}
 
-	// Expand tilde
 	homeDir := os.Getenv("HOME")
 	for i, part := range parts {
 		if part == "~" {
@@ -161,7 +160,6 @@ func (s *Shell) echoCommand(args []string) (string, error) {
 	return output, nil
 }
 
-// typeCommand handles the 'type' command
 func (s *Shell) typeCommand(args []string) (string, error) {
 	if len(args) == 0 {
 		return "", nil
@@ -204,7 +202,6 @@ func (s *Shell) cdCommand(args []string) (string, error) {
 
 	targetPath := args[0]
 
-	// Validate path exists and is a directory
 	info, err := os.Stat(targetPath)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -217,7 +214,6 @@ func (s *Shell) cdCommand(args []string) (string, error) {
 		return "", fmt.Errorf("cd: %s: Not a directory", targetPath)
 	}
 
-	// Change directory
 	if err := os.Chdir(targetPath); err != nil {
 		return "", fmt.Errorf("cd: %s: %v", targetPath, err)
 	}
