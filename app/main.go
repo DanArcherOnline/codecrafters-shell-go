@@ -89,9 +89,31 @@ func (s *Shell) print(output string) {
 }
 
 func (s *Shell) parseCommand(input string) []string {
-	parts := strings.Split(input, " ")
+	var parts []string
+	var current strings.Builder
+	inQuote := false
 
-	// Expand tilde to home directory
+	for _, char := range input {
+		if char == '\'' {
+			// Toggle quote mode, don't add the quote itself
+			inQuote = !inQuote
+		} else if char == ' ' && !inQuote {
+			// Space outside quotes = word boundary
+			if current.Len() > 0 {
+				parts = append(parts, current.String())
+				current.Reset()
+			}
+		} else {
+			// Everything else gets added to current word
+			current.WriteRune(char)
+		}
+	}
+
+	if current.Len() > 0 {
+		parts = append(parts, current.String())
+	}
+
+	// Expand tilde
 	homeDir := os.Getenv("HOME")
 	for i, part := range parts {
 		if part == "~" {
@@ -103,12 +125,12 @@ func (s *Shell) parseCommand(input string) []string {
 }
 
 func (s *Shell) executeExternalCommand(commandName string, args []string) (string, bool) {
-	execPath, found := findExecutablePath(commandName)
+	_, found := findExecutablePath(commandName)
 	if !found {
 		return "", false
 	}
 
-	cmd := exec.Command(execPath, args...)
+	cmd := exec.Command(commandName, args...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 
