@@ -17,6 +17,175 @@ type Shell struct {
 	reader   *bufio.Reader
 }
 
+type Tokenizer struct {
+	input         string
+	parts         []string
+	token         strings.Builder
+	inSingleQuote bool
+	inDoubleQuote bool
+	inEscape      bool
+}
+
+func newTokenizer(input string) *Tokenizer {
+	return &Tokenizer{
+		input: input,
+	}
+}
+
+func (t *Tokenizer) tokenize() []string {
+	for _, char := range t.input {
+		t.processChar(char)
+	}
+	t.commitToken()
+	return t.parts
+}
+
+func (t *Tokenizer) processChar(char rune) {
+	switch {
+	case t.shouldToggleEscape(char):
+		t.inEscape = !t.inEscape
+	case t.inEscape:
+		t.token.WriteRune(char)
+		t.inEscape = false
+	case t.shouldToggleQuote(char):
+		t.token.WriteRune(char)
+		t.toggleQuote(char)
+	case t.isDelimiter(char):
+		t.commitToken()
+	default:
+		t.token.WriteRune(char)
+	}
+}
+
+func (t *Tokenizer) shouldToggleEscape(char rune) bool {
+	return char == '\\' && !t.inEscape && !t.inSingleQuote && !t.inDoubleQuote
+}
+
+func (t *Tokenizer) shouldToggleQuote(char rune) bool {
+	return (char == '\'' && !t.inDoubleQuote) || (char == '"' && !t.inSingleQuote)
+}
+
+func (t *Tokenizer) toggleQuote(char rune) {
+	switch char {
+	case '\'':
+		t.inSingleQuote = !t.inSingleQuote
+	case '"':
+		t.inDoubleQuote = !t.inDoubleQuote
+	}
+}
+
+func (t *Tokenizer) isDelimiter(char rune) bool {
+	return char == ' ' && !t.inSingleQuote && !t.inDoubleQuote
+}
+
+func (t *Tokenizer) commitToken() {
+	if t.token.Len() > 0 {
+		t.parts = append(t.parts, t.token.String())
+		t.token.Reset()
+	}
+}
+
+type Expander struct{}
+
+func newExpander() *Expander {
+	return &Expander{}
+}
+
+func (e *Expander) expand(tokens []string) []string {
+	expanded := make([]string, 0, len(tokens))
+	for _, token := range tokens {
+		expanded = append(expanded, e.expandToken(token))
+	}
+	return expanded
+}
+
+func (e *Expander) expandToken(token string) string {
+	if len(token) == 0 {
+		return token
+	}
+
+	var result strings.Builder
+	i := 0
+
+	for i < len(token) {
+		if e.isQuoteChar(token[i]) {
+			i = e.processQuotedSection(token, i, &result)
+		} else {
+			i = e.processUnquotedSection(token, i, &result)
+		}
+	}
+
+	return result.String()
+}
+
+func (e *Expander) isQuoteChar(char byte) bool {
+	return char == '\'' || char == '"'
+}
+
+func (e *Expander) processQuotedSection(token string, startIdx int, result *strings.Builder) int {
+	quoteChar := token[startIdx]
+	closeIdx := e.findClosingQuote(token, startIdx, quoteChar)
+
+	if closeIdx == -1 {
+		result.WriteByte(quoteChar)
+		return startIdx + 1
+	}
+
+	content := token[startIdx+1 : closeIdx]
+
+	if quoteChar == '\'' {
+		result.WriteString(content)
+	} else {
+		result.WriteString(content)
+	}
+
+	return closeIdx + 1
+}
+
+func (e *Expander) processUnquotedSection(token string, startIdx int, result *strings.Builder) int {
+	endIdx := e.findNextQuote(token, startIdx)
+	unquotedPart := token[startIdx:endIdx]
+
+	expandedPart := e.expandTilde(unquotedPart)
+	result.WriteString(expandedPart)
+
+	return endIdx
+}
+
+func (e *Expander) findClosingQuote(token string, startIdx int, quoteChar byte) int {
+	for i := startIdx + 1; i < len(token); i++ {
+		if token[i] == quoteChar {
+			return i
+		}
+	}
+	return -1
+}
+
+func (e *Expander) findNextQuote(token string, startIdx int) int {
+	for i := startIdx; i < len(token); i++ {
+		if e.isQuoteChar(token[i]) {
+			return i
+		}
+	}
+	return len(token)
+}
+
+func (e *Expander) expandTilde(token string) string {
+	if len(token) == 0 || token[0] != '~' {
+		return token
+	}
+
+	if token == "~" {
+		return os.Getenv("HOME")
+	}
+
+	if len(token) > 1 && token[1] == '/' {
+		return os.Getenv("HOME") + token[1:]
+	}
+
+	return token
+}
+
 func NewShell() *Shell {
 	s := &Shell{
 		reader: bufio.NewReader(os.Stdin),
@@ -59,13 +228,36 @@ func (s *Shell) read() string {
 }
 
 func (s *Shell) eval(input string) string {
-	parts := s.parseCommand(input)
-	if len(parts) == 0 {
+
+	tokens := s.tokenize(input)
+	if len(tokens) == 0 {
 		return ""
 	}
 
-	commandName := parts[0]
-	args := parts[1:]
+	expandedTokens := s.expandTokens(tokens)
+
+	return s.executeCommand(expandedTokens)
+}
+
+func (s *Shell) print(output string) {
+	if output != "" {
+		fmt.Println(output)
+	}
+}
+
+func (s *Shell) tokenize(input string) []string {
+	t := newTokenizer(input)
+	return t.tokenize()
+}
+
+func (s *Shell) expandTokens(tokens []string) []string {
+	e := newExpander()
+	return e.expand(tokens)
+}
+
+func (s *Shell) executeCommand(tokens []string) string {
+	commandName := tokens[0]
+	args := tokens[1:]
 
 	if builtinFunc, exists := s.builtins[commandName]; exists {
 		output, err := builtinFunc(args)
@@ -80,47 +272,6 @@ func (s *Shell) eval(input string) string {
 	}
 
 	return fmt.Sprintf("%s: command not found", commandName)
-}
-
-func (s *Shell) print(output string) {
-	if output != "" {
-		fmt.Println(output)
-	}
-}
-
-func (s *Shell) parseCommand(input string) []string {
-	var parts []string
-	var current strings.Builder
-	inSingleQuote := false
-	inDoubleQuote := false
-
-	for _, char := range input {
-		if char == '\'' && !inDoubleQuote {
-			inSingleQuote = !inSingleQuote
-		} else if char == '"' && !inSingleQuote {
-			inDoubleQuote = !inDoubleQuote
-		} else if char == ' ' && (!inSingleQuote && !inDoubleQuote) {
-			if current.Len() > 0 {
-				parts = append(parts, current.String())
-				current.Reset()
-			}
-		} else {
-			current.WriteRune(char)
-		}
-	}
-
-	if current.Len() > 0 {
-		parts = append(parts, current.String())
-	}
-
-	homeDir := os.Getenv("HOME")
-	for i, part := range parts {
-		if part == "~" {
-			parts[i] = homeDir
-		}
-	}
-
-	return parts
 }
 
 func (s *Shell) executeExternalCommand(commandName string, args []string) (string, bool) {
