@@ -1,77 +1,206 @@
 package execute
 
-import "strings"
+import (
+	"strings"
+)
+
+const (
+	singleQuoteChar = '\''
+	doubleQuoteChar = '"'
+	backslashChar   = '\\'
+	spaceChar       = ' '
+	dollarChar      = '$'
+	backtickChar    = '`'
+)
+
+type TokenType int
+
+const (
+	TokenWord TokenType = iota
+)
+
+// QuotingStatus defines how a contiguous block of text should be interpreted during expansion.
+type QuotingStatus int
+
+const (
+	Unquoted       QuotingStatus = iota // Subject to all expansions (globbing, splitting, var, etc.)
+	SingleQuoted                        // Literal value, no expansions or escaping
+	DoubleQuoted                        // Allows var/command/arithmetic expansion, prevents globbing/splitting
+	EscapedContent                      // Content protected by an initial backslash
+)
+
+// Fragment represents a contiguous block of text within a word token
+// that shares the same quoting status.
+type Fragment struct {
+	Value  string
+	Status QuotingStatus
+}
+
+// Token represents a single, meaningful unit parsed from the shell input.
+// For a 'Word' token, the Value is constructed by joining the Fragments.
+type Token struct {
+	Type      TokenType
+	Fragments []Fragment
+	RawValue  string
+}
 
 // Tokenizer handles splitting input into tokens while respecting quotes and escapes
 // This is Sub-phase 1 of the EXECUTE phase
 type Tokenizer struct {
-	input         string
-	parts         []string
-	token         strings.Builder
-	inSingleQuote bool
-	inDoubleQuote bool
-	inEscape      bool
+	input           string
+	position        int
+	tokens          []Token
+	currentToken    Token
+	currentFragment strings.Builder
+	currentStatus   QuotingStatus
+	inEscape        bool
 }
 
 // NewTokenizer creates a new tokenizer for the given input
 func NewTokenizer(input string) *Tokenizer {
 	return &Tokenizer{
-		input: input,
+		input:         input,
+		currentStatus: Unquoted,
 	}
 }
 
 // Tokenize processes the input and returns a slice of tokens
-func (t *Tokenizer) Tokenize() []string {
-	for _, char := range t.input {
+func (t *Tokenizer) Tokenize() []Token {
+	for t.position = 0; t.position < len(t.input); t.position++ {
+		char := rune(t.input[t.position])
 		t.processChar(char)
 	}
+	t.commitFragment()
 	t.commitToken()
-	return t.parts
+
+	return t.tokens
 }
 
 func (t *Tokenizer) processChar(char rune) {
 	switch {
-	case t.shouldToggleEscape(char):
-		t.inEscape = !t.inEscape
+	case t.shouldStartEscape(char):
+		t.commitFragment()
+		t.inEscape = true
+
 	case t.inEscape:
-		t.token.WriteRune(char)
-		t.inEscape = false
-	case t.shouldToggleQuote(char):
-		t.token.WriteRune(char)
-		t.toggleQuote(char)
-	case t.isDelimiter(char):
+		t.handleEscapedChar(char)
+
+	case t.shouldEnterQuote(char):
+		t.enterQuote(char)
+
+	case t.shouldExitQuote(char):
+		t.exitQuote()
+
+	case t.isWordDelimiter(char):
+		t.commitFragment()
 		t.commitToken()
+
 	default:
-		t.token.WriteRune(char)
+		t.currentFragment.WriteRune(char)
 	}
 }
 
-func (t *Tokenizer) shouldToggleEscape(char rune) bool {
-	return char == '\\' && !t.inEscape && !t.inSingleQuote && !t.inDoubleQuote
-}
-
-func (t *Tokenizer) shouldToggleQuote(char rune) bool {
-	return (char == '\'' && !t.inDoubleQuote) || (char == '"' && !t.inSingleQuote)
-}
-
-func (t *Tokenizer) toggleQuote(char rune) {
-	switch char {
-	case '\'':
-		t.inSingleQuote = !t.inSingleQuote
-	case '"':
-		t.inDoubleQuote = !t.inDoubleQuote
+func (t *Tokenizer) commitFragment() {
+	if t.currentFragment.Len() == 0 {
+		return
 	}
-}
 
-func (t *Tokenizer) isDelimiter(char rune) bool {
-	return char == ' ' && !t.inSingleQuote && !t.inDoubleQuote
+	fragment := Fragment{
+		Value:  t.currentFragment.String(),
+		Status: t.currentStatus,
+	}
+	t.currentToken.Fragments = append(t.currentToken.Fragments, fragment)
+	t.currentFragment.Reset()
 }
 
 func (t *Tokenizer) commitToken() {
-	if t.token.Len() > 0 {
-		t.parts = append(t.parts, t.token.String())
-		t.token.Reset()
+	if len(t.currentToken.Fragments) == 0 {
+		return
+	}
+
+	t.currentToken.Type = TokenWord
+	t.tokens = append(t.tokens, t.currentToken)
+	t.currentToken = Token{}
+}
+
+func (t *Tokenizer) shouldEnterQuote(char rune) bool {
+	return t.currentStatus == Unquoted && t.isQuoteChar(char)
+}
+
+func (t *Tokenizer) shouldExitQuote(char rune) bool {
+	switch t.currentStatus {
+	case SingleQuoted:
+		return char == singleQuoteChar
+	case DoubleQuoted:
+		return char == doubleQuoteChar
+	default:
+		return false
 	}
 }
 
+func (t *Tokenizer) enterQuote(char rune) {
+	t.commitFragment()
 
+	switch char {
+	case singleQuoteChar:
+		t.currentStatus = SingleQuoted
+	case doubleQuoteChar:
+		t.currentStatus = DoubleQuoted
+	}
+}
+
+func (t *Tokenizer) exitQuote() {
+	t.commitFragment()
+	t.currentStatus = Unquoted
+}
+
+func (t *Tokenizer) isQuoteChar(char rune) bool {
+	return char == singleQuoteChar || char == doubleQuoteChar
+}
+
+func (t *Tokenizer) shouldStartEscape(char rune) bool {
+	if char != backslashChar || t.inEscape {
+		return false
+	}
+
+	if t.currentStatus == SingleQuoted {
+		return false
+	}
+
+	if t.currentStatus == DoubleQuoted {
+		return t.isEscapableInDoubleQuotes()
+	}
+
+	return true
+}
+
+func (t *Tokenizer) isEscapableInDoubleQuotes() bool {
+	if t.position+1 >= len(t.input) {
+		return false
+	}
+
+	nextChar := rune(t.input[t.position+1])
+	return t.canEscapeInDoubleQuotes(nextChar)
+}
+
+func (t *Tokenizer) canEscapeInDoubleQuotes(char rune) bool {
+	switch char {
+	case doubleQuoteChar, backslashChar, dollarChar, backtickChar:
+		return true
+	default:
+		return false
+	}
+}
+
+func (t *Tokenizer) handleEscapedChar(char rune) {
+	fragment := Fragment{
+		Value:  string(char),
+		Status: EscapedContent,
+	}
+	t.currentToken.Fragments = append(t.currentToken.Fragments, fragment)
+	t.inEscape = false
+}
+
+func (t *Tokenizer) isWordDelimiter(char rune) bool {
+	return char == spaceChar && t.currentStatus == Unquoted
+}

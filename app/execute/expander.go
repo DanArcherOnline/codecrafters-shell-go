@@ -5,6 +5,13 @@ import (
 	"strings"
 )
 
+const (
+	tildeChar       = '~'
+	pathSeparator   = '/'
+	homeEnvVar      = "HOME"
+	minTildePathLen = 2
+)
+
 // Expander handles quote removal and tilde expansion
 type Expander struct{}
 
@@ -14,7 +21,7 @@ func NewExpander() *Expander {
 }
 
 // Expand processes all tokens, removing quotes and expanding tildes
-func (e *Expander) Expand(tokens []string) []string {
+func (e *Expander) Expand(tokens []Token) []string {
 	expanded := make([]string, 0, len(tokens))
 	for _, token := range tokens {
 		expanded = append(expanded, e.expandToken(token))
@@ -22,89 +29,46 @@ func (e *Expander) Expand(tokens []string) []string {
 	return expanded
 }
 
-func (e *Expander) expandToken(token string) string {
-	if len(token) == 0 {
-		return token
-	}
-
+func (e *Expander) expandToken(token Token) string {
 	var result strings.Builder
-	i := 0
 
-	for i < len(token) {
-		if e.isQuoteChar(token[i]) {
-			i = e.processQuotedSection(token, i, &result)
-		} else {
-			i = e.processUnquotedSection(token, i, &result)
-		}
+	for _, fragment := range token.Fragments {
+		expanded := e.expandFragment(fragment)
+		result.WriteString(expanded)
 	}
 
 	return result.String()
 }
 
-func (e *Expander) isQuoteChar(char byte) bool {
-	return char == '\'' || char == '"'
+func (e *Expander) expandFragment(fragment Fragment) string {
+	if fragment.Status == Unquoted {
+		return e.expandTilde(fragment.Value)
+	}
+	return fragment.Value
 }
 
-func (e *Expander) processQuotedSection(token string, startIdx int, result *strings.Builder) int {
-	quoteChar := token[startIdx]
-	closeIdx := e.findClosingQuote(token, startIdx, quoteChar)
-
-	if closeIdx == -1 {
-		result.WriteByte(quoteChar)
-		return startIdx + 1
+func (e *Expander) expandTilde(text string) string {
+	if !e.shouldExpandTilde(text) {
+		return text
 	}
 
-	content := token[startIdx+1 : closeIdx]
+	homeDir := os.Getenv(homeEnvVar)
 
-	if quoteChar == '\'' {
-		result.WriteString(content)
-	} else {
-		result.WriteString(content)
+	if text == string(tildeChar) {
+		return homeDir
 	}
 
-	return closeIdx + 1
+	if e.isTildePath(text) {
+		return homeDir + text[1:]
+	}
+
+	return text
 }
 
-func (e *Expander) processUnquotedSection(token string, startIdx int, result *strings.Builder) int {
-	endIdx := e.findNextQuote(token, startIdx)
-	unquotedPart := token[startIdx:endIdx]
-
-	expandedPart := e.expandTilde(unquotedPart)
-	result.WriteString(expandedPart)
-
-	return endIdx
+func (e *Expander) shouldExpandTilde(text string) bool {
+	return len(text) > 0 && text[0] == tildeChar
 }
 
-func (e *Expander) findClosingQuote(token string, startIdx int, quoteChar byte) int {
-	for i := startIdx + 1; i < len(token); i++ {
-		if token[i] == quoteChar {
-			return i
-		}
-	}
-	return -1
-}
-
-func (e *Expander) findNextQuote(token string, startIdx int) int {
-	for i := startIdx; i < len(token); i++ {
-		if e.isQuoteChar(token[i]) {
-			return i
-		}
-	}
-	return len(token)
-}
-
-func (e *Expander) expandTilde(token string) string {
-	if len(token) == 0 || token[0] != '~' {
-		return token
-	}
-
-	if token == "~" {
-		return os.Getenv("HOME")
-	}
-
-	if len(token) > 1 && token[1] == '/' {
-		return os.Getenv("HOME") + token[1:]
-	}
-
-	return token
+func (e *Expander) isTildePath(text string) bool {
+	return len(text) >= minTildePathLen && text[1] == pathSeparator
 }
