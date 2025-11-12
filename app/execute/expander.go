@@ -2,7 +2,6 @@ package execute
 
 import (
 	"os"
-	"strings"
 )
 
 const (
@@ -21,30 +20,37 @@ func NewExpander() *Expander {
 }
 
 // Expand processes all tokens, removing quotes and expanding tildes
-func (e *Expander) Expand(tokens []Token) []string {
-	expanded := make([]string, 0, len(tokens))
+func (e *Expander) Expand(tokens []Token) []Token {
+	expanded := make([]Token, 0, len(tokens))
 	for _, token := range tokens {
-		expanded = append(expanded, e.expandToken(token))
+		expandedToken := e.expandToken(token)
+		expanded = append(expanded, expandedToken)
 	}
 	return expanded
 }
 
-func (e *Expander) expandToken(token Token) string {
-	var result strings.Builder
+func (e *Expander) expandToken(token Token) Token {
+	expandedToken := token
+	expandedToken.Fragments = make([]Fragment, 0, len(token.Fragments))
 
 	for _, fragment := range token.Fragments {
-		expanded := e.expandFragment(fragment)
-		result.WriteString(expanded)
+		expandedFragment := e.expandFragment(fragment)
+		expandedToken.Fragments = append(expandedToken.Fragments, expandedFragment)
 	}
 
-	return result.String()
+	return expandedToken
 }
 
-func (e *Expander) expandFragment(fragment Fragment) string {
+func (e *Expander) expandFragment(fragment Fragment) Fragment {
 	if fragment.Status == Unquoted {
-		return e.expandTilde(fragment.Value)
+		expandedValue := e.expandTilde(fragment.Value)
+		//TODO: Refactor Fragment instantiation into expandTilde function
+		return Fragment{
+			Value:  expandedValue,
+			Status: fragment.Status,
+		}
 	}
-	return fragment.Value
+	return fragment
 }
 
 func (e *Expander) expandTilde(text string) string {

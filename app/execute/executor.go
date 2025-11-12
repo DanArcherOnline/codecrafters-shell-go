@@ -2,7 +2,16 @@ package execute
 
 import (
 	"github.com/codecrafters-io/shell-starter-go/app/commands"
+	"github.com/codecrafters-io/shell-starter-go/app/print"
 )
+
+// ExecutionResult contains the output and print strategy from command execution
+type ExecutionResult struct {
+	Output        string
+	StdOutPrinter print.StdPrinter
+	StdErr        string
+	StdErrPrinter print.StdPrinter
+}
 
 // Executor orchestrates the EXECUTE phase of REPL
 // Pipeline: Tokenize → Expand → Resolve → Run
@@ -22,23 +31,33 @@ func NewExecutor() *Executor {
 }
 
 // Execute runs the complete EXECUTE phase pipeline.
-func (e *Executor) Execute(input string) string {
+func (e *Executor) Execute(input string) *ExecutionResult {
 	// Step 1: Tokenization - Parse input into structured tokens
 	tokens := e.tokenize(input)
 	if len(tokens) == 0 {
-		return ""
+		return &ExecutionResult{
+			Output:        "",
+			StdOutPrinter: print.NewConsolePrinter(),
+			StdErr:        "",
+			StdErrPrinter: print.NewConsolePrinter(),
+		}
 	}
 
 	// Step 2: Expansion - Process quotes, tildes, and variables
-	expandedTokens := e.expander.Expand(tokens)
+	tokens = e.expander.Expand(tokens)
 
 	// Step 3: Resolution - Determine command type and location
-	resolvedCommand := e.resolver.Resolve(expandedTokens)
+	resolvedCommand := e.resolver.Resolve(tokens)
 
 	// Step 4: Execution - Run the command and capture output
-	output := e.runner.Run(resolvedCommand)
+	runResult := e.runner.Run(resolvedCommand)
 
-	return output
+	return &ExecutionResult{
+		Output:        runResult.StdOut,
+		StdOutPrinter: resolvedCommand.StdOut,
+		StdErr:        runResult.StdErr,
+		StdErrPrinter: resolvedCommand.StdErr,
+	}
 }
 
 func (e *Executor) tokenize(input string) []Token {

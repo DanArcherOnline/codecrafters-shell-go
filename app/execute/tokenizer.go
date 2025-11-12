@@ -17,6 +17,7 @@ type TokenType int
 
 const (
 	TokenWord TokenType = iota
+	StdOutRedirection
 )
 
 // QuotingStatus defines how a contiguous block of text should be interpreted during expansion.
@@ -42,6 +43,15 @@ type Token struct {
 	Type      TokenType
 	Fragments []Fragment
 	RawValue  string
+}
+
+// Value returns the value of all fragments combined
+func (t *Token) Value() string {
+	var result strings.Builder
+	for _, fragment := range t.Fragments {
+		result.WriteString(fragment.Value)
+	}
+	return result.String()
 }
 
 // Tokenizer handles splitting input into tokens while respecting quotes and escapes
@@ -118,9 +128,21 @@ func (t *Tokenizer) commitToken() {
 		return
 	}
 
-	t.currentToken.Type = TokenWord
+	//TODO: Refactor to Parser object after tokenization
+	t.parseTokenType()
+
 	t.tokens = append(t.tokens, t.currentToken)
 	t.currentToken = Token{}
+}
+
+func (t *Tokenizer) parseTokenType() {
+	t.currentToken.Type = TokenWord
+	if len(t.currentToken.Fragments) == 1 {
+		frag := t.currentToken.Fragments[0].Value
+		if frag == ">" || frag == "1>" {
+			t.currentToken.Type = StdOutRedirection
+		}
+	}
 }
 
 func (t *Tokenizer) shouldEnterQuote(char rune) bool {

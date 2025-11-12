@@ -1,6 +1,9 @@
 package execute
 
-import "github.com/codecrafters-io/shell-starter-go/app/commands"
+import (
+	"github.com/codecrafters-io/shell-starter-go/app/commands"
+	"github.com/codecrafters-io/shell-starter-go/app/print"
+)
 
 // CommandType represents the type of command
 type CommandType int
@@ -18,6 +21,8 @@ type ResolvedCommand struct {
 	Type    CommandType
 	Builtin commands.CommandFunc
 	Path    string // For external commands
+	StdOut  print.StdPrinter
+	StdErr  print.StdPrinter
 }
 
 // Resolver determines whether a command is builtin or external
@@ -34,40 +39,76 @@ func NewResolver(cmds *commands.Commands) *Resolver {
 }
 
 // Resolve determines the type and location of a command
-func (r *Resolver) Resolve(tokens []string) *ResolvedCommand {
+func (r *Resolver) Resolve(tokens []Token) *ResolvedCommand {
+	stdOutStrategy, stdoutRedirectionIndex := r.detectPrintStrategy(tokens)
+	stdErrStrategy := print.NewConsolePrinter()
+
 	if len(tokens) == 0 {
 		return &ResolvedCommand{
-			Type: UnknownCommand,
+			Type:   UnknownCommand,
+			StdOut: stdOutStrategy,
+			StdErr: stdErrStrategy,
 		}
 	}
 
-	commandName := tokens[0]
-	args := tokens[1:]
+	commandName := tokens[0].Value()
+	args := make([]string, 0)
 
-	// Check if it's a builtin command
+	for i := 1; i < len(tokens); i++ {
+		//TODO: Refactor for readability
+		// Skip the redirection token and file token
+		if stdoutRedirectionIndex >= 0 && (i == stdoutRedirectionIndex || i == stdoutRedirectionIndex+1) {
+			continue
+		}
+		args = append(args, tokens[i].Value())
+	}
+
 	if builtinFunc, exists := r.commands.Get(commandName); exists {
 		return &ResolvedCommand{
 			Name:    commandName,
 			Args:    args,
 			Type:    BuiltinCommand,
 			Builtin: builtinFunc,
+			StdOut:  stdOutStrategy,
+			StdErr:  stdErrStrategy,
 		}
 	}
 
-	// Check if it's an external command
 	if path, found := commands.GetExecutablesPath(commandName); found {
 		return &ResolvedCommand{
-			Name: commandName,
-			Args: args,
-			Type: ExternalCommand,
-			Path: path,
+			Name:   commandName,
+			Args:   args,
+			Type:   ExternalCommand,
+			Path:   path,
+			StdOut: stdOutStrategy,
+			StdErr: stdErrStrategy,
 		}
 	}
 
-	// Command not found
 	return &ResolvedCommand{
-		Name: commandName,
-		Args: args,
-		Type: UnknownCommand,
+		Name:   commandName,
+		Args:   args,
+		Type:   UnknownCommand,
+		StdOut: stdOutStrategy,
+		StdErr: stdErrStrategy,
 	}
+}
+
+// TODO: Refactor for readability.
+// detectPrintStrategy checks for output redirection tokens and returns the appropriate print strategy
+// Returns the print strategy and the index of the OutputRedirection token (-1 if not found)
+func (r *Resolver) detectPrintStrategy(tokens []Token) (print.StdPrinter, int) {
+	for i, token := range tokens {
+		if token.Type == StdOutRedirection {
+			// Check if there is exactly 1 token after the OutputRedirection token
+			if i+1 < len(tokens) && i+2 >= len(tokens) {
+				// Get the expanded file path from the next token
+				filePath := tokens[i+1].Value()
+				// Return FilePrinter with the file path and the redirection index
+				return print.NewFilePrinter(filePath), i
+			}
+		}
+	}
+	// Default to ConsolePrinter
+	return print.NewConsolePrinter(), -1
 }

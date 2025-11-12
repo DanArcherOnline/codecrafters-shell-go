@@ -1,10 +1,16 @@
 package execute
 
 import (
+	"bytes"
 	"fmt"
-	"os"
 	"os/exec"
 )
+
+// RunResult contains stdout and stderr from command execution
+type RunResult struct {
+	StdOut string
+	StdErr string
+}
 
 // Runner executes resolved commands
 // This is Sub-phase 4 of the EXECUTE phase
@@ -16,37 +22,47 @@ func NewRunner() *Runner {
 }
 
 // Run executes the resolved command
-func (r *Runner) Run(cmd *ResolvedCommand) string {
+func (r *Runner) Run(cmd *ResolvedCommand) *RunResult {
 	switch cmd.Type {
 	case BuiltinCommand:
 		return r.runBuiltin(cmd)
 	case ExternalCommand:
 		return r.runExternal(cmd)
 	case UnknownCommand:
-		return fmt.Sprintf("%s: command not found", cmd.Name)
+		return &RunResult{
+			StdOut: "",
+			StdErr: fmt.Sprintf("%s: command not found", cmd.Name),
+		}
 	default:
-		return ""
+		return &RunResult{}
 	}
 }
 
-func (r *Runner) runBuiltin(cmd *ResolvedCommand) string {
+func (r *Runner) runBuiltin(cmd *ResolvedCommand) *RunResult {
 	output, err := cmd.Builtin(cmd.Args)
 	if err != nil {
-		return err.Error()
+		return &RunResult{
+			StdOut: "",
+			StdErr: err.Error(),
+		}
 	}
-	return output
+	return &RunResult{
+		StdOut: output,
+		StdErr: "",
+	}
 }
 
-func (r *Runner) runExternal(cmd *ResolvedCommand) string {
+func (r *Runner) runExternal(cmd *ResolvedCommand) *RunResult {
 	execCmd := exec.Command(cmd.Name, cmd.Args...)
-	execCmd.Stdout = os.Stdout
-	execCmd.Stderr = os.Stderr
 
-	if err := execCmd.Run(); err != nil {
-		return fmt.Sprintf("Error executing %s: %v", cmd.Name, err)
+	var stdout, stderr bytes.Buffer
+	execCmd.Stdout = &stdout
+	execCmd.Stderr = &stderr
+
+	execCmd.Run()
+
+	return &RunResult{
+		StdOut: stdout.String(),
+		StdErr: stderr.String(),
 	}
-
-	return ""
 }
-
-
