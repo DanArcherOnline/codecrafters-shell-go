@@ -18,6 +18,7 @@ type TokenType int
 const (
 	TokenWord TokenType = iota
 	StdOutRedirection
+	StdErrRedirection
 )
 
 // QuotingStatus defines how a contiguous block of text should be interpreted during expansion.
@@ -139,8 +140,11 @@ func (t *Tokenizer) parseTokenType() {
 	t.currentToken.Type = TokenWord
 	if len(t.currentToken.Fragments) == 1 {
 		frag := t.currentToken.Fragments[0].Value
-		if frag == ">" || frag == "1>" {
+		switch frag {
+		case ">", "1>":
 			t.currentToken.Type = StdOutRedirection
+		case "2>":
+			t.currentToken.Type = StdErrRedirection
 		}
 	}
 }

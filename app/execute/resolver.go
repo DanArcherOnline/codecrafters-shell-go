@@ -1,6 +1,8 @@
 package execute
 
 import (
+	"fmt"
+
 	"github.com/codecrafters-io/shell-starter-go/app/commands"
 	"github.com/codecrafters-io/shell-starter-go/app/print"
 )
@@ -40,27 +42,41 @@ func NewResolver(cmds *commands.Commands) *Resolver {
 
 // Resolve determines the type and location of a command
 func (r *Resolver) Resolve(tokens []Token) *ResolvedCommand {
-	stdOutStrategy, stdoutRedirectionIndex := r.detectPrintStrategy(tokens)
-	stdErrStrategy := print.NewConsolePrinter()
-
 	if len(tokens) == 0 {
 		return &ResolvedCommand{
 			Type:   UnknownCommand,
-			StdOut: stdOutStrategy,
-			StdErr: stdErrStrategy,
+			StdOut: print.NewConsolePrinter(),
+			StdErr: print.NewConsolePrinter(),
 		}
 	}
 
 	commandName := tokens[0].Value()
-	args := make([]string, 0)
 
-	for i := 1; i < len(tokens); i++ {
-		//TODO: Refactor for readability
-		// Skip the redirection token and file token
-		if stdoutRedirectionIndex >= 0 && (i == stdoutRedirectionIndex || i == stdoutRedirectionIndex+1) {
-			continue
-		}
+	// Find the first redirection token index (excluding command name)
+	firstRedirIndex := r.findFirstRedirect(tokens)
+
+	// Split tokens into args and redirection tokens
+	var args []string
+	var redirectionTokens []Token
+
+	// Determine upper bound for args extraction
+	upperBound := len(tokens)
+	if firstRedirIndex >= 0 {
+		upperBound = firstRedirIndex
+		redirectionTokens = tokens[firstRedirIndex:]
+	}
+
+	// Extract args (from index 1 to upperBound)
+	for i := 1; i < upperBound; i++ {
 		args = append(args, tokens[i].Value())
+	}
+
+	// Process redirection tokens to determine stdout and stderr printers
+	stdOutStrategy, stdErrStrategy, err := r.processRedirections(redirectionTokens)
+	if err != nil {
+		// On error, default to console printers
+		stdOutStrategy = print.NewConsolePrinter()
+		stdErrStrategy = print.NewConsolePrinter()
 	}
 
 	if builtinFunc, exists := r.commands.Get(commandName); exists {
@@ -94,21 +110,46 @@ func (r *Resolver) Resolve(tokens []Token) *ResolvedCommand {
 	}
 }
 
-// TODO: Refactor for readability.
-// detectPrintStrategy checks for output redirection tokens and returns the appropriate print strategy
-// Returns the print strategy and the index of the OutputRedirection token (-1 if not found)
-func (r *Resolver) detectPrintStrategy(tokens []Token) (print.StdPrinter, int) {
-	for i, token := range tokens {
-		if token.Type == StdOutRedirection {
-			// Check if there is exactly 1 token after the OutputRedirection token
-			if i+1 < len(tokens) && i+2 >= len(tokens) {
-				// Get the expanded file path from the next token
-				filePath := tokens[i+1].Value()
-				// Return FilePrinter with the file path and the redirection index
-				return print.NewFilePrinter(filePath), i
-			}
+func (*Resolver) findFirstRedirect(tokens []Token) int {
+	firstRedirIndex := -1
+	for i := 1; i < len(tokens); i++ {
+		if tokens[i].Type == StdOutRedirection || tokens[i].Type == StdErrRedirection {
+			firstRedirIndex = i
+			break
 		}
 	}
-	// Default to ConsolePrinter
-	return print.NewConsolePrinter(), -1
+	return firstRedirIndex
+}
+
+// processRedirections processes redirection tokens to determine stdout and stderr printers
+// Redirection tokens should always come in pairs: redirection operator + file path
+// Returns stdout printer, stderr printer, and error if invalid pair found
+func (r *Resolver) processRedirections(redirectionTokens []Token) (print.StdPrinter, print.StdPrinter, error) {
+	var stdOutPrinter print.StdPrinter = print.NewConsolePrinter()
+	var stdErrPrinter print.StdPrinter = print.NewConsolePrinter()
+
+	// Loop through tokens in pairs (redirection operator + file path)
+	for i := 0; i < len(redirectionTokens); i += 2 {
+		// Check if we have a complete pair
+		if i+1 >= len(redirectionTokens) {
+			return nil, nil, fmt.Errorf("redirection operator '%s' missing file path", redirectionTokens[i].Value())
+		}
+
+		redirToken := redirectionTokens[i]
+		filePathToken := redirectionTokens[i+1]
+
+		// Verify the first token is a redirection operator
+		if redirToken.Type != StdOutRedirection && redirToken.Type != StdErrRedirection {
+			return nil, nil, fmt.Errorf("expected redirection operator, got token: %s", redirToken.Value())
+		}
+
+		filePath := filePathToken.Value()
+		if redirToken.Type == StdOutRedirection {
+			stdOutPrinter = print.NewFilePrinter(filePath)
+		} else {
+			stdErrPrinter = print.NewFilePrinter(filePath)
+		}
+	}
+
+	return stdOutPrinter, stdErrPrinter, nil
 }

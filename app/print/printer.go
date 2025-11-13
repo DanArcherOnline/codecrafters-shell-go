@@ -27,11 +27,6 @@ func NewPrinter(outputStrategy StdPrinter) *Printer {
 
 // Print executes the complete PRINT phase using the configured strategy
 func (p *Printer) Print(output string) {
-	// Skip empty output
-	if output == "" {
-		return
-	}
-
 	if err := p.strategy.Print(output); err != nil {
 		fmt.Fprintf(os.Stderr, "Error printing: %v\n", err)
 	}
@@ -47,6 +42,9 @@ func NewConsolePrinter() *ConsolePrinter {
 
 // Print outputs to console using fmt.Println
 func (c *ConsolePrinter) Print(output string) error {
+	if output == "" {
+		return nil
+	}
 	fmt.Println(strings.TrimRight(output, "\n"))
 	return nil
 }
@@ -79,6 +77,7 @@ func (f *FilePrinter) Print(output string) error {
 
 	// Trim trailing newlines to avoid extra empty lines
 	trimmedOutput := strings.TrimRight(output, "\n")
+
 	_, err = file.WriteString(trimmedOutput)
 	if err != nil {
 		return fmt.Errorf("failed to write to file %s: %w", f.filePath, err)
