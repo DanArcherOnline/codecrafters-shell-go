@@ -113,7 +113,7 @@ func (r *Resolver) Resolve(tokens []Token) *ResolvedCommand {
 func (*Resolver) findFirstRedirect(tokens []Token) int {
 	firstRedirIndex := -1
 	for i := 1; i < len(tokens); i++ {
-		if tokens[i].Type == StdOutRedirection || tokens[i].Type == StdErrRedirection {
+		if tokens[i].Type == OutputRedirection || tokens[i].Type == ErrRedirection || tokens[i].Type == OutputAppend || tokens[i].Type == ErrAppend {
 			firstRedirIndex = i
 			break
 		}
@@ -139,15 +139,21 @@ func (r *Resolver) processRedirections(redirectionTokens []Token) (print.StdPrin
 		filePathToken := redirectionTokens[i+1]
 
 		// Verify the first token is a redirection operator
-		if redirToken.Type != StdOutRedirection && redirToken.Type != StdErrRedirection {
+		if redirToken.Type != OutputRedirection && redirToken.Type != ErrRedirection && redirToken.Type != OutputAppend && redirToken.Type != ErrAppend {
 			return nil, nil, fmt.Errorf("expected redirection operator, got token: %s", redirToken.Value())
 		}
 
 		filePath := filePathToken.Value()
-		if redirToken.Type == StdOutRedirection {
-			stdOutPrinter = print.NewFilePrinter(filePath)
-		} else {
-			stdErrPrinter = print.NewFilePrinter(filePath)
+
+		switch redirToken.Type {
+		case OutputRedirection:
+			stdOutPrinter = print.NewFilePrinter(filePath, false)
+		case ErrRedirection:
+			stdErrPrinter = print.NewFilePrinter(filePath, false)
+		case OutputAppend:
+			stdOutPrinter = print.NewFilePrinter(filePath, true)
+		case ErrAppend:
+			stdErrPrinter = print.NewFilePrinter(filePath, true)
 		}
 	}
 

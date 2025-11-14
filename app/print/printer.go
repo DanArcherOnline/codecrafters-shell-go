@@ -52,12 +52,15 @@ func (c *ConsolePrinter) Print(output string) error {
 // FilePrinter implements PrintStrategy for file output
 type FilePrinter struct {
 	filePath string
+	append   bool
 }
 
 // NewFilePrinter creates a new FilePrinter with the specified file path
-func NewFilePrinter(filePath string) *FilePrinter {
+// If append is true, content will be appended to the file; otherwise, it will overwrite existing content
+func NewFilePrinter(filePath string, append bool) *FilePrinter {
 	return &FilePrinter{
 		filePath: filePath,
+		append:   append,
 	}
 }
 
@@ -69,7 +72,15 @@ func (f *FilePrinter) Print(output string) error {
 		return fmt.Errorf("failed to create directory %s: %w", dir, err)
 	}
 
-	file, err := os.OpenFile(f.filePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	// Determine file open flags based on append setting
+	flags := os.O_CREATE | os.O_WRONLY
+	if f.append {
+		flags |= os.O_APPEND
+	} else {
+		flags |= os.O_TRUNC
+	}
+
+	file, err := os.OpenFile(f.filePath, flags, 0644)
 	if err != nil {
 		return fmt.Errorf("failed to open file %s: %w", f.filePath, err)
 	}
@@ -77,6 +88,14 @@ func (f *FilePrinter) Print(output string) error {
 
 	// Trim trailing newlines to avoid extra empty lines
 	trimmedOutput := strings.TrimRight(output, "\n")
+
+	if f.append && trimmedOutput != "" {
+		fileInfo, err := os.Stat(f.filePath)
+		if err == nil && fileInfo.Size() > 0 {
+			// File exists and has content, prepend newline
+			trimmedOutput = "\n" + trimmedOutput
+		}
+	}
 
 	_, err = file.WriteString(trimmedOutput)
 	if err != nil {
