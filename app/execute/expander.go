@@ -2,13 +2,12 @@ package execute
 
 import (
 	"os"
+	"strings"
 )
 
 const (
-	tildeChar       = '~'
-	pathSeparator   = '/'
-	homeEnvVar      = "HOME"
-	minTildePathLen = 2
+	tildeChar  = '~'
+	homeEnvVar = "HOME"
 )
 
 // Expander handles quote removal and tilde expansion
@@ -19,62 +18,34 @@ func NewExpander() *Expander {
 	return &Expander{}
 }
 
-// Expand processes all tokens, removing quotes and expanding tildes
-func (e *Expander) Expand(tokens []Token) []Token {
-	expanded := make([]Token, 0, len(tokens))
-	for _, token := range tokens {
-		expandedToken := e.expandToken(token)
-		expanded = append(expanded, expandedToken)
-	}
-	return expanded
+// Expand processes all tokens, expanding tildes
+// Modifies the AST in place for efficiency
+func (e *Expander) Expand(ast *AbstractSyntaxTree) {
+	e.expandArgs(ast.Args)
+	e.expandRedirections(ast.Redirections)
 }
 
-func (e *Expander) expandToken(token Token) Token {
-	expandedToken := token
-	expandedToken.Fragments = make([]Fragment, 0, len(token.Fragments))
-
-	for _, fragment := range token.Fragments {
-		expandedFragment := e.expandFragment(fragment)
-		expandedToken.Fragments = append(expandedToken.Fragments, expandedFragment)
-	}
-
-	return expandedToken
-}
-
-func (e *Expander) expandFragment(fragment Fragment) Fragment {
-	if fragment.Status == Unquoted {
-		expandedValue := e.expandTilde(fragment.Value)
-		//TODO: Refactor Fragment instantiation into expandTilde function
-		return Fragment{
-			Value:  expandedValue,
-			Status: fragment.Status,
+func (e *Expander) expandRedirections(redirections []Redirection) {
+	for i := range redirections {
+		if e.shouldExpandTilde(redirections[i].Target) {
+			redirections[i].Target = e.expandTilde(redirections[i].Target)
 		}
 	}
-	return fragment
+}
+
+func (e *Expander) expandArgs(args []string) {
+	for i := range args {
+		if e.shouldExpandTilde(args[i]) {
+			args[i] = e.expandTilde(args[i])
+		}
+	}
 }
 
 func (e *Expander) expandTilde(text string) string {
-	if !e.shouldExpandTilde(text) {
-		return text
-	}
-
 	homeDir := os.Getenv(homeEnvVar)
-
-	if text == string(tildeChar) {
-		return homeDir
-	}
-
-	if e.isTildePath(text) {
-		return homeDir + text[1:]
-	}
-
-	return text
+	return strings.Replace(text, string(tildeChar), homeDir, 1)
 }
 
 func (e *Expander) shouldExpandTilde(text string) bool {
-	return len(text) > 0 && text[0] == tildeChar
-}
-
-func (e *Expander) isTildePath(text string) bool {
-	return len(text) >= minTildePathLen && text[1] == pathSeparator
+	return strings.HasPrefix(text, string(tildeChar))
 }

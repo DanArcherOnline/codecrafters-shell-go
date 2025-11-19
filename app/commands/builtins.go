@@ -1,13 +1,7 @@
 package commands
 
-import (
-	"os"
-	"path/filepath"
-	"strings"
-)
-
 // CommandFunc is the signature for builtin command functions
-type CommandFunc func([]string) (string, error)
+type CommandFunc func(args []string) (out string, err error)
 
 // Commands manages the builtin command registry
 type Commands struct {
@@ -41,30 +35,4 @@ func (c *Commands) Get(name string) (CommandFunc, bool) {
 func (c *Commands) Exists(name string) bool {
 	_, exists := c.registry[name]
 	return exists
-}
-
-// GetExecutablesPath checks if a command exists as an external executable.
-// Returns the executables path, along with a boolean indicating if the command was found.
-func GetExecutablesPath(name string) (string, bool) {
-	pathEnv := os.Getenv("PATH")
-	pathDirs := strings.Split(pathEnv, string(os.PathListSeparator))
-
-	for _, dir := range pathDirs {
-		fullPath := filepath.Join(dir, name)
-		if isExecutable(fullPath) {
-			return fullPath, true
-		}
-	}
-
-	return "", false
-}
-
-func isExecutable(path string) bool {
-	info, err := os.Stat(path)
-	if err != nil {
-		return false
-	}
-
-	mode := info.Mode()
-	return mode.IsRegular() && (mode.Perm()&0111 != 0)
 }

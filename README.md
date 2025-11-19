@@ -11,6 +11,28 @@ REPLs, builtin commands, and more.
 **Note**: If you're viewing this repo on GitHub, head over to
 [codecrafters.io](https://codecrafters.io) to try the challenge.
 
+# Passing the first stage
+
+The entry point for your `shell` implementation is in `app/main.go`. Study and
+uncomment the relevant code, and push your changes to pass the first stage:
+
+```sh
+git commit -am "pass 1st stage" # any msg
+git push origin master
+```
+
+Time to move on to the next stage!
+
+# Stage 2 & beyond
+
+Note: This section is for stages 2 and beyond.
+
+1. Ensure you have `go (1.24)` installed locally
+1. Run `./your_program.sh` to run your program, which is implemented in
+   `app/main.go`.
+1. Commit your changes and run `git push origin master` to submit your solution
+   to CodeCrafters. Test output will be streamed to your terminal.
+
 # Architecture
 
 This shell implementation follows a clean REPL (Read-Execute-Print Loop) architecture with three main phases:
@@ -26,23 +48,31 @@ classDiagram
 
     %% Read Package - READ Phase
     class Reader {
-        +NewReader() Reader
+        +NewReader() *Reader
         +Read() string, error
     }
 
     class Input {
-        +NewInput(scanner) Input
+        +NewInput(scanner) *Input
         +Capture() string, error
     }
 
     %% Execute Package - EXECUTE Phase
     class Executor {
-        +NewExecutor() Executor
-        +Execute(input string) string
+        +NewExecutor() *Executor
+        +Execute(input string) *ExecutionResult
+    }
+
+    class ExecutionResult {
+        +Output: string
+        +StdOutPrinter: StdPrinter
+        +StdErr: string
+        +StdErrPrinter: StdPrinter
+        +NeedsPrinting: bool
     }
 
     class Tokenizer {
-        +NewTokenizer(input string) Tokenizer
+        +NewTokenizer(input string) *Tokenizer
         +Tokenize() []Token
     }
 
@@ -50,6 +80,7 @@ classDiagram
         +Type: TokenType
         +Fragments: []Fragment
         +RawValue: string
+        +Value() string
     }
 
     class Fragment {
@@ -58,13 +89,13 @@ classDiagram
     }
 
     class Expander {
-        +NewExpander() Expander
-        +Expand(tokens []Token) []string
+        +NewExpander() *Expander
+        +Expand(tokens []Token) []Token
     }
 
     class Resolver {
-        +NewResolver(cmds Commands) Resolver
-        +Resolve(tokens []string) ResolvedCommand
+        +NewResolver(cmds *Commands) *Resolver
+        +Resolve(tokens []Token) *ResolvedCommand
     }
 
     class ResolvedCommand {
@@ -73,16 +104,24 @@ classDiagram
         +Type: CommandType
         +Builtin: CommandFunc
         +Path: string
+        +StdOut: StdPrinter
+        +StdErr: StdPrinter
     }
 
     class Runner {
-        +NewRunner() Runner
-        +Run(cmd ResolvedCommand) string
+        +NewRunner() *Runner
+        +Run(cmd *ResolvedCommand) *RunResult
+    }
+
+    class RunResult {
+        +StdOut: string
+        +StdErr: string
+        +NeedsPrinting: bool
     }
 
     %% Commands Package
     class Commands {
-        +NewCommands() Commands
+        +NewCommands() *Commands
         +Get(name string) CommandFunc, bool
         +Exists(name string) bool
         +Exit(args []string) string, error
@@ -92,16 +131,45 @@ classDiagram
         +Cd(args []string) string, error
     }
 
+    class GetExecutablesPath {
+        <<function>>
+        +GetExecutablesPath(name string) string, bool
+    }
+
     %% Print Package - PRINT Phase
     class Printer {
-        +NewPrinter() Printer
+        +NewPrinter(strategy StdPrinter) *Printer
         +Print(output string)
+    }
+
+    class StdPrinter {
+        <<interface>>
+        +Print(output string) error
+        +Writer() io.Writer
+    }
+
+    class ConsolePrinter {
+        +NewConsolePrinter() *ConsolePrinter
+        +NewConsoleStderrPrinter() *ConsolePrinter
+        +Print(output string) error
+        +Writer() io.Writer
+    }
+
+    class FilePrinter {
+        +NewFilePrinter(filePath string, append bool) *FilePrinter
+        +Print(output string) error
+        +Writer() io.Writer
+        +Close() error
     }
 
     %% Enumerations
     class TokenType {
         <<enumeration>>
         TokenWord
+        OutputRedirection
+        ErrRedirection
+        OutputAppend
+        ErrAppend
     }
 
     class QuotingStatus {
@@ -135,7 +203,7 @@ classDiagram
     Executor --> Resolver : has
     Executor --> Runner : has
     Executor ..> Tokenizer : creates
-    Executor ..> Token : uses
+    Executor ..> ExecutionResult : returns
 
     Tokenizer --> Token : creates
     Token --> Fragment : contains
@@ -147,12 +215,21 @@ classDiagram
 
     Resolver --> Commands : has
     Resolver --> ResolvedCommand : creates
+    Resolver --> StdPrinter : creates
     ResolvedCommand --> CommandType : has
     ResolvedCommand --> CommandFunc : references
+    ResolvedCommand --> StdPrinter : has
 
     Runner ..> ResolvedCommand : executes
+    Runner --> RunResult : returns
 
     Commands --> CommandFunc : stores
+    Commands ..> GetExecutablesPath : uses
+
+    Printer --> StdPrinter : uses
+    StdPrinter <|.. ConsolePrinter : implements
+    StdPrinter <|.. FilePrinter : implements
+    ExecutionResult --> StdPrinter : contains
 ```
 
 ## Architecture Overview
@@ -160,35 +237,21 @@ classDiagram
 **Main Components:**
 1. **READ Phase**: `Reader` and `Input` handle user input
 2. **EXECUTE Phase**: `Executor` orchestrates a 4-step pipeline:
-   - **Tokenize**: `Tokenizer` parses input into `Token` objects with `Fragment`s
-   - **Expand**: `Expander` processes quotes and tilde expansion
-   - **Resolve**: `Resolver` determines command type using `Commands` registry
-   - **Run**: `Runner` executes the `ResolvedCommand`
-3. **PRINT Phase**: `Printer` outputs results
+   - **Tokenize**: `Tokenizer` parses input into `Token` objects with `Fragment`s, including redirection operators (`>`, `>>`, `2>`, `2>>`)
+   - **Expand**: `Expander` processes quotes and tilde expansion on tokens
+   - **Resolve**: `Resolver` determines command type using `Commands` registry and processes redirections to create `StdPrinter` strategies
+   - **Run**: `Runner` executes the `ResolvedCommand` and returns `RunResult` with stdout/stderr output
+3. **PRINT Phase**: `Printer` uses `StdPrinter` strategy pattern to output results (console or file redirection)
 
 **Key Design Patterns:**
 - **Pipeline Pattern**: The Executor implements a clear pipeline (Tokenize → Expand → Resolve → Run)
-- **Strategy Pattern**: Commands are registered as functions (`CommandFunc`) in a registry
-- **Enum Types**: `TokenType`, `QuotingStatus`, and `CommandType` define state machines
+- **Strategy Pattern**: 
+  - Commands are registered as functions (`CommandFunc`) in a registry
+  - Output uses `StdPrinter` interface with `ConsolePrinter` and `FilePrinter` implementations
+- **Enum Types**: `TokenType` (including redirection types), `QuotingStatus`, and `CommandType` define state machines
 
-# Passing the first stage
-
-The entry point for your `shell` implementation is in `app/main.go`. Study and
-uncomment the relevant code, and push your changes to pass the first stage:
-
-```sh
-git commit -am "pass 1st stage" # any msg
-git push origin master
-```
-
-Time to move on to the next stage!
-
-# Stage 2 & beyond
-
-Note: This section is for stages 2 and beyond.
-
-1. Ensure you have `go (1.24)` installed locally
-1. Run `./your_program.sh` to run your program, which is implemented in
-   `app/main.go`.
-1. Commit your changes and run `git push origin master` to submit your solution
-   to CodeCrafters. Test output will be streamed to your terminal.
+**Key Features:**
+- **Redirection Support**: Tokenizer recognizes redirection operators (`>`, `>>`, `2>`, `2>>`) as separate token types
+- **Output Strategy**: `ResolvedCommand` includes `StdOut` and `StdErr` printers that are determined during resolution based on redirection tokens
+- **Execution Result**: `Executor.Execute()` returns `ExecutionResult` containing separate stdout/stderr output and their respective printing strategies
+- **External Command Handling**: External commands write directly to their configured printers, while builtin commands return output that needs to be printed

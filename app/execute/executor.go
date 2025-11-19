@@ -2,65 +2,63 @@ package execute
 
 import (
 	"github.com/codecrafters-io/shell-starter-go/app/commands"
-	"github.com/codecrafters-io/shell-starter-go/app/print"
 )
 
-// ExecutionResult contains the output and print strategy from command execution
-type ExecutionResult struct {
-	Output        string
-	StdOutPrinter print.StdPrinter
-	StdErr        string
-	StdErrPrinter print.StdPrinter
-}
-
 // Executor orchestrates the EXECUTE phase of REPL
-// Pipeline: Tokenize → Expand → Resolve → Run
+// Pipeline: Tokenize → Parse → Expand → Resolve → Run
 type Executor struct {
-	expander *Expander
-	resolver *Resolver
-	runner   *Runner
+	lexer              *Tokenizer
+	parser             *Parser
+	expander           *Expander
+	commandLookup      *CommandLookup
+	redirectionHandler *RedirectionHandler
+	processManager     *ProcessManager
+	commands           *commands.Commands
 }
 
 // NewExecutor creates a new executor for the EXECUTE phase.
 func NewExecutor() *Executor {
+	cmds := commands.NewCommands()
 	return &Executor{
-		expander: NewExpander(),
-		resolver: NewResolver(commands.NewCommands()),
-		runner:   NewRunner(),
+		lexer:              NewLexer(),
+		parser:             NewParser(),
+		expander:           NewExpander(),
+		commandLookup:      NewCommandLookup(cmds),
+		redirectionHandler: NewRedirectionHandler(),
+		processManager:     NewProcessManager(),
+		commands:           cmds,
 	}
 }
 
 // Execute runs the complete EXECUTE phase pipeline.
-func (e *Executor) Execute(input string) *ExecutionResult {
+func (e *Executor) Execute(input string) *CommandFailure {
 	// Step 1: Tokenization - Parse input into structured tokens
-	tokens := e.tokenize(input)
+	tokens := e.lexer.Tokenize(input)
 	if len(tokens) == 0 {
-		return &ExecutionResult{
-			Output:        "",
-			StdOutPrinter: print.NewConsolePrinter(),
-			StdErr:        "",
-			StdErrPrinter: print.NewConsolePrinter(),
+		return nil
+	}
+
+	// Step 2: Parsing - Create CommandNode AST from tokens
+	ast, err := e.parser.Parse(tokens)
+	if err != nil {
+		return &CommandFailure{
+			Message: err.Error(),
 		}
 	}
 
-	// Step 2: Expansion - Process quotes, tildes, and variables
-	tokens = e.expander.Expand(tokens)
+	// Step 3: Expansion - Expand tildes
+	e.expander.Expand(ast)
 
-	// Step 3: Resolution - Determine command type and location
-	resolvedCommand := e.resolver.Resolve(tokens)
+	// Step 4: Command Lookup - Determine the type of command and its path
+	e.commandLookup.DetermineCommandType(ast)
 
-	// Step 4: Execution - Run the command and capture output
-	runResult := e.runner.Run(resolvedCommand)
-
-	return &ExecutionResult{
-		Output:        runResult.StdOut,
-		StdOutPrinter: resolvedCommand.StdOut,
-		StdErr:        runResult.StdErr,
-		StdErrPrinter: resolvedCommand.StdErr,
+	executable, err := e.redirectionHandler.HandleRedirections(ast, e.commands)
+	if err != nil {
+		return &CommandFailure{
+			Message: err.Error(),
+		}
 	}
-}
 
-func (e *Executor) tokenize(input string) []Token {
-	tokenizer := NewTokenizer(input)
-	return tokenizer.Tokenize()
+	return e.processManager.exec(executable)
+
 }

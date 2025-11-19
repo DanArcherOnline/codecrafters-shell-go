@@ -18,4 +18,3 @@ func (c *Commands) Pwd(args []string) (string, error) {
 
 	return dir, nil
 }
-

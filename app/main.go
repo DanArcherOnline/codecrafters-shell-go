@@ -12,6 +12,7 @@ import (
 func main() {
 	reader := read.NewReader()
 	executor := execute.NewExecutor()
+	printer := print.NewPrinter()
 
 	// REPL: Read → Execute → Print Loop
 	for {
@@ -22,18 +23,12 @@ func main() {
 			os.Exit(1)
 		}
 
-		if input == "" {
-			continue
-		}
-
 		// Phase 2: EXECUTE
-		result := executor.Execute(input)
+		failure := executor.Execute(input)
 
 		// Phase 3: PRINT
-		stdoutPrinter := print.NewPrinter(result.StdOutPrinter)
-		stdoutPrinter.Print(result.Output)
-
-		stderrPrinter := print.NewPrinter(result.StdErrPrinter)
-		stderrPrinter.Print(result.StdErr)
+		if failure != nil {
+			printer.Print(failure.Message)
+		}
 	}
 }
