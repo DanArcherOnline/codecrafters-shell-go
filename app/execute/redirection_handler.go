@@ -26,6 +26,7 @@ func (e *ExternalExecutable) Execute() {
 		return
 	}
 	if err != nil {
+		//Phase 3: Print (Command Stderr)
 		fmt.Fprintf(os.Stderr, "%s\n", err.Error())
 	}
 }
@@ -50,12 +51,14 @@ type BuiltinExecutable struct {
 func (b *BuiltinExecutable) Execute() {
 	output, err := b.builtinFunc(b.args)
 	if err != nil {
+		//Phase 3: Print (Command Stderr)
 		fmt.Fprintf(b.stderr, "%s\n", err.Error())
 		return
 	}
 	if output != "" {
 		trimmedOutput := strings.TrimRight(output, "\n")
 		if trimmedOutput != "" {
+			//Phase 3: Print (Command Stdout)
 			fmt.Fprintf(b.stdout, "%s\n", trimmedOutput)
 		}
 	}
