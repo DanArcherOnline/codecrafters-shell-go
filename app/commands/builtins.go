@@ -36,3 +36,12 @@ func (c *Commands) Exists(name string) bool {
 	_, exists := c.registry[name]
 	return exists
 }
+
+// GetAll returns a list of all builtin command names
+func (c *Commands) GetAll() []string {
+	names := make([]string, 0, len(c.registry))
+	for name := range c.registry {
+		names = append(names, name)
+	}
+	return names
+}
