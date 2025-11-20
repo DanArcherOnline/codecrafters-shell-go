@@ -40,11 +40,15 @@ func (c *AutoCompleter) Do(line []rune, pos int) ([][]rune, int) {
 	}
 
 	if len(suggestions) == 0 {
-		os.Stderr.WriteString("\a")
+		c.beep()
 		return [][]rune{}, len(partialWord)
 	}
 
 	return suggestions, len(partialWord)
+}
+
+func (*AutoCompleter) beep() {
+	os.Stderr.WriteString("\a")
 }
 
 func (*AutoCompleter) findCurrentWordStartIndex(pos int, line []rune) int {
