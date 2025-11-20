@@ -2,6 +2,7 @@ package read
 
 import (
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -24,19 +25,16 @@ func NewAutoCompleterCache(cmds *commands.Commands) *AutoCompleterCache {
 		commands:    cmds,
 		dirModTimes: make(map[string]time.Time),
 	}
-
-	builtins := cmds.GetAll()
-	for _, builtin := range builtins {
-		cache.cacheTrie.Insert(builtin)
-	}
-
+	cache.addBuiltinCommands()
 	return cache
 }
 
-// FindMatches returns all commands that start with the given prefix
+// FindMatches returns all commands that start with the given prefix, sorted alphabetically
 func (c *AutoCompleterCache) FindMatches(prefix string) []string {
 	c.ensureFresh()
-	return c.cacheTrie.FindAllWithPrefix(prefix)
+	matches := c.cacheTrie.FindAllWithPrefix(prefix)
+	sort.Strings(matches)
+	return matches
 }
 
 // ensureFresh checks if the cache needs to be refreshed and updates it if necessary
@@ -59,31 +57,24 @@ func (c *AutoCompleterCache) ensureFresh() {
 func (c *AutoCompleterCache) refreshCache(path string) {
 	c.cacheTrie.Clear()
 	c.dirModTimes = make(map[string]time.Time)
-
-	builtins := c.commands.GetAll()
-	for _, builtin := range builtins {
-		c.cacheTrie.Insert(builtin)
-	}
+	c.addBuiltinCommands()
 
 	if path == "" {
 		return
 	}
 
-	pathDirs := strings.Split(path, string(os.PathListSeparator))
-	for _, dir := range pathDirs {
-		if dir != "" {
-			c.scanAndAddDirectory(dir)
-		}
+	c.scanPathDirectories(path)
+}
+
+func (c *AutoCompleterCache) addBuiltinCommands() {
+	builtins := c.commands.GetAll()
+	for _, builtin := range builtins {
+		c.cacheTrie.Insert(builtin)
 	}
 }
 
 func (c *AutoCompleterCache) checkDirectoryChanges(path string) {
-	pathDirs := strings.Split(path, string(os.PathListSeparator))
-	for _, dir := range pathDirs {
-		if dir == "" {
-			continue
-		}
-
+	for _, dir := range c.getPathDirectories(path) {
 		info, err := os.Stat(dir)
 		if err != nil {
 			continue
@@ -99,6 +90,23 @@ func (c *AutoCompleterCache) checkDirectoryChanges(path string) {
 	}
 }
 
+func (c *AutoCompleterCache) scanPathDirectories(path string) {
+	for _, dir := range c.getPathDirectories(path) {
+		c.scanAndAddDirectory(dir)
+	}
+}
+
+func (*AutoCompleterCache) getPathDirectories(path string) []string {
+	var directories []string
+	pathDirs := strings.Split(path, string(os.PathListSeparator))
+	for _, dir := range pathDirs {
+		if dir != "" {
+			directories = append(directories, dir)
+		}
+	}
+	return directories
+}
+
 func (c *AutoCompleterCache) scanAndAddDirectory(dir string) {
 	executables := c.scanDirectory(dir)
 	for _, exe := range executables {
@@ -107,29 +115,31 @@ func (c *AutoCompleterCache) scanAndAddDirectory(dir string) {
 }
 
 func (c *AutoCompleterCache) scanDirectory(dir string) []string {
-	var executables []string
-
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
 
+	var executables []string
 	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-
-		info, err := entry.Info()
-		if err != nil {
-			continue
-		}
-
-		mode := info.Mode()
-		isExecutable := mode.IsRegular() && (mode.Perm()&0111 != 0)
-		if isExecutable {
+		if c.isExecutable(entry) {
 			executables = append(executables, entry.Name())
 		}
 	}
 
 	return executables
+}
+
+func (*AutoCompleterCache) isExecutable(entry os.DirEntry) bool {
+	if entry.IsDir() {
+		return false
+	}
+
+	info, err := entry.Info()
+	if err != nil {
+		return false
+	}
+
+	mode := info.Mode()
+	return mode.IsRegular() && (mode.Perm()&0111 != 0)
 }

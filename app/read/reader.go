@@ -1,7 +1,7 @@
 package read
 
 import (
-	"github.com/codecrafters-io/shell-starter-go/app/commands"
+	"github.com/chzyer/readline"
 )
 
 // Reader orchestrates the READ phase of REPL
@@ -9,15 +9,11 @@ type Reader struct {
 	input *Input
 }
 
-// NewReader creates a new reader for the READ phase
-func NewReader(cmds *commands.Commands) (*Reader, error) {
-	input, err := NewInput(cmds)
-	if err != nil {
-		return nil, err
-	}
+// NewReader creates a new reader for the READ phase with the provided readline instance and completer
+func NewReader(rl *readline.Instance, completer readline.AutoCompleter) *Reader {
 	return &Reader{
-		input: input,
-	}, nil
+		input: NewInput(rl, completer),
+	}
 }
 
 // Read executes the complete READ phase

@@ -1,7 +1,9 @@
 package read
 
 import (
+	"fmt"
 	"os"
+	"strings"
 
 	"github.com/chzyer/readline"
 	"github.com/codecrafters-io/shell-starter-go/app/commands"
@@ -9,46 +11,81 @@ import (
 
 // AutoCompleter handles tab completion for builtin and external commands
 type AutoCompleter struct {
-	cache *AutoCompleterCache
+	cache      *AutoCompleterCache
+	lastPrefix string
+	rl         *readline.Instance
+}
+
+// NewReadline creates a readline instance with default configuration
+func NewReadline() (*readline.Instance, error) {
+	return readline.NewEx(&readline.Config{
+		Prompt:          "$ ",
+		InterruptPrompt: "^C",
+		EOFPrompt:       "exit",
+	})
 }
 
 // NewAutoCompleter creates a new autocompleter with access to builtin commands
-func NewAutoCompleter(cmds *commands.Commands) *AutoCompleter {
+func NewAutoCompleter(cmds *commands.Commands, rl *readline.Instance) *AutoCompleter {
 	return &AutoCompleter{
 		cache: NewAutoCompleterCache(cmds),
+		rl:    rl,
 	}
 }
 
 // Do is called by readline when Tab is pressed
-// line: The entire line of text currently in the buffer
-// pos: The current cursor position (index) in that line
-// returns:
-//   - [][]rune: A list of possible completions (candidates)
-//   - int: The length of the prefix being replaced (offset)
-func (ac *AutoCompleter) Do(line []rune, pos int) ([][]rune, int) {
-	wordStart := ac.findCurrentWordStartIndex(pos, line)
+func (ac *AutoCompleter) Do(line []rune, cursorPosition int) ([][]rune, int) {
+	wordStart := ac.findWordStart(cursorPosition, line)
 
-	if !ac.isCompletingFirstWord(line, wordStart) {
+	if !ac.isFirstWord(line, wordStart) {
+		ac.resetPrefixState()
 		return [][]rune{}, 0
 	}
 
-	partialWord := string(line[wordStart:pos])
+	prefix := string(line[wordStart:cursorPosition])
+	matches := ac.cache.FindMatches(prefix)
 
-	matches := ac.cache.FindMatches(partialWord)
-	var suggestions [][]rune
-	for _, command := range matches {
-		suggestions = append(suggestions, []rune(command[len(partialWord):]+" "))
-	}
-
-	if len(suggestions) == 0 {
-		ac.beep()
-		return [][]rune{}, len(partialWord)
-	}
-
-	return suggestions, len(partialWord)
+	return ac.handleCompletion(prefix, matches)
 }
 
-func (*AutoCompleter) findCurrentWordStartIndex(pos int, line []rune) int {
+func (ac *AutoCompleter) handleCompletion(prefix string, matches []string) ([][]rune, int) {
+	if len(matches) == 0 {
+		ac.beep()
+		ac.resetPrefixState()
+		return [][]rune{}, len(prefix)
+	}
+
+	if len(matches) == 1 {
+		ac.resetPrefixState()
+		return ac.createCompletionSuffix(matches[0], prefix), len(prefix)
+	}
+
+	return ac.handleMultipleMatches(prefix, matches)
+}
+
+func (ac *AutoCompleter) handleMultipleMatches(prefix string, matches []string) ([][]rune, int) {
+	if prefix != ac.lastPrefix {
+		ac.beep()
+		ac.lastPrefix = prefix
+		return [][]rune{}, len(prefix)
+	}
+
+	ac.displaySuggestions(matches)
+	ac.rl.Refresh()
+	ac.resetPrefixState()
+	return [][]rune{}, len(prefix)
+}
+
+func (ac *AutoCompleter) createCompletionSuffix(match string, prefix string) [][]rune {
+	suffix := match[len(prefix):] + " "
+	return [][]rune{[]rune(suffix)}
+}
+
+func (ac *AutoCompleter) resetPrefixState() {
+	ac.lastPrefix = ""
+}
+
+func (*AutoCompleter) findWordStart(pos int, line []rune) int {
 	wordStart := pos
 	for wordStart > 0 && line[wordStart-1] != ' ' {
 		wordStart--
@@ -56,13 +93,17 @@ func (*AutoCompleter) findCurrentWordStartIndex(pos int, line []rune) int {
 	return wordStart
 }
 
-func (*AutoCompleter) isCompletingFirstWord(line []rune, wordStart int) bool {
-	for i := 0; i < wordStart; i++ {
+func (*AutoCompleter) isFirstWord(line []rune, wordStart int) bool {
+	for i := range wordStart {
 		if line[i] == ' ' {
 			return false
 		}
 	}
 	return true
+}
+
+func (*AutoCompleter) displaySuggestions(matches []string) {
+	fmt.Fprintf(os.Stderr, "\n%s\n", strings.Join(matches, "  "))
 }
 
 func (*AutoCompleter) beep() {

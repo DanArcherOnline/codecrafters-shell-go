@@ -13,11 +13,15 @@ import (
 
 func main() {
 	cmds := commands.NewCommands()
-	reader, err := read.NewReader(cmds)
+
+	rl, err := read.NewReadline()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "Error initializing reader:", err)
+		fmt.Fprintln(os.Stderr, "Error initializing readline:", err)
 		os.Exit(1)
 	}
+
+	completer := read.NewAutoCompleter(cmds, rl)
+	reader := read.NewReader(rl, completer)
 	defer reader.Close()
 
 	executor := execute.NewExecutor()
