@@ -2,21 +2,20 @@ package read
 
 import (
 	"os"
-	"strings"
 
 	"github.com/chzyer/readline"
 	"github.com/codecrafters-io/shell-starter-go/app/commands"
 )
 
-// AutoCompleter handles tab completion for builtin commands
+// AutoCompleter handles tab completion for builtin and external commands
 type AutoCompleter struct {
-	commands *commands.Commands
+	cache *AutoCompleterCache
 }
 
 // NewAutoCompleter creates a new autocompleter with access to builtin commands
 func NewAutoCompleter(cmds *commands.Commands) *AutoCompleter {
 	return &AutoCompleter{
-		commands: cmds,
+		cache: NewAutoCompleterCache(cmds),
 	}
 }
 
@@ -26,29 +25,27 @@ func NewAutoCompleter(cmds *commands.Commands) *AutoCompleter {
 // returns:
 //   - [][]rune: A list of possible completions (candidates)
 //   - int: The length of the prefix being replaced (offset)
-func (c *AutoCompleter) Do(line []rune, pos int) ([][]rune, int) {
-	wordStart := c.findCurrentWordStartIndex(pos, line)
+func (ac *AutoCompleter) Do(line []rune, pos int) ([][]rune, int) {
+	wordStart := ac.findCurrentWordStartIndex(pos, line)
+
+	if !ac.isCompletingFirstWord(line, wordStart) {
+		return [][]rune{}, 0
+	}
 
 	partialWord := string(line[wordStart:pos])
 
-	builtins := c.commands.GetAll()
+	matches := ac.cache.FindMatches(partialWord)
 	var suggestions [][]rune
-	for _, command := range builtins {
-		if strings.HasPrefix(command, partialWord) {
-			suggestions = append(suggestions, []rune(command[len(partialWord):]+" "))
-		}
+	for _, command := range matches {
+		suggestions = append(suggestions, []rune(command[len(partialWord):]+" "))
 	}
 
 	if len(suggestions) == 0 {
-		c.beep()
+		ac.beep()
 		return [][]rune{}, len(partialWord)
 	}
 
 	return suggestions, len(partialWord)
-}
-
-func (*AutoCompleter) beep() {
-	os.Stderr.WriteString("\a")
 }
 
 func (*AutoCompleter) findCurrentWordStartIndex(pos int, line []rune) int {
@@ -57,6 +54,19 @@ func (*AutoCompleter) findCurrentWordStartIndex(pos int, line []rune) int {
 		wordStart--
 	}
 	return wordStart
+}
+
+func (*AutoCompleter) isCompletingFirstWord(line []rune, wordStart int) bool {
+	for i := 0; i < wordStart; i++ {
+		if line[i] == ' ' {
+			return false
+		}
+	}
+	return true
+}
+
+func (*AutoCompleter) beep() {
+	os.Stderr.WriteString("\a")
 }
 
 // Verify that AutoCompleter implements readline.AutoCompleter interface
