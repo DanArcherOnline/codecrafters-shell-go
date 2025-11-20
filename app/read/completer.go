@@ -1,6 +1,7 @@
 package read
 
 import (
+	"os"
 	"strings"
 
 	"github.com/chzyer/readline"
@@ -36,6 +37,11 @@ func (c *AutoCompleter) Do(line []rune, pos int) ([][]rune, int) {
 		if strings.HasPrefix(command, partialWord) {
 			suggestions = append(suggestions, []rune(command[len(partialWord):]+" "))
 		}
+	}
+
+	if len(suggestions) == 0 {
+		os.Stderr.WriteString("\a")
+		return [][]rune{}, len(partialWord)
 	}
 
 	return suggestions, len(partialWord)
