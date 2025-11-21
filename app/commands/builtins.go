@@ -8,6 +8,7 @@ type HistoryProvider interface {
 	GetHistory() []string
 	LoadHistory(history []string)
 	SaveCommand(history string)
+	SaveHistory(history []string)
 }
 
 // Commands manages the builtin command registry

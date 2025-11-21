@@ -3,8 +3,14 @@ package commands
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+)
+
+const (
+	ReadFlag  = "-r"
+	WriteFlag = "-w"
 )
 
 func (c *Commands) History(args []string) (string, error) {
@@ -13,31 +19,65 @@ func (c *Commands) History(args []string) (string, error) {
 	}
 
 	if len(args) == 2 {
-		return c.loadHistoryFromFile(args[0], args[1])
+		return "", c.handleHistoryFile(args[0], args[1])
 	}
 
 	return c.displayHistory(args)
 }
 
-func (c *Commands) loadHistoryFromFile(flag, filePath string) (string, error) {
-	if err := validateLoadHistoryArgs(flag, filePath); err != nil {
-		return "", err
+func (c *Commands) handleHistoryFile(flag, filePath string) error {
+
+	if flag == ReadFlag {
+		return c.loadHistoryFromFile(filePath)
+	}
+
+	if flag == WriteFlag {
+		return c.saveHistoryToFile(filePath)
+	}
+
+	return fmt.Errorf("history: invalid flag: %s", flag)
+}
+
+func (c *Commands) saveHistoryToFile(filePath string) error {
+	err := ensureFilePathExists(filePath)
+	if err != nil {
+		return err
+	}
+
+	history := c.historyManager.GetHistory()
+
+	if err := os.WriteFile(filePath, []byte(strings.Join(history, "\n")+"\n"), 0644); err != nil {
+		return fmt.Errorf("history: could not write file: %s", err)
+	}
+
+	return nil
+}
+
+func ensureFilePathExists(filePath string) error {
+	dir := filepath.Dir(filePath)
+	if dir != "." && dir != "" {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			return fmt.Errorf("history: could not create directory: %s", err)
+		}
+	}
+	return nil
+}
+
+func (c *Commands) loadHistoryFromFile(filePath string) error {
+	if err := validateFilePath(filePath); err != nil {
+		return err
 	}
 
 	history, err := parseHistoryFile(filePath)
 	if err != nil {
-		return "", fmt.Errorf("history: could not read file: %s", err)
+		return fmt.Errorf("history: could not read file: %s", err)
 	}
 
 	c.historyManager.LoadHistory(history)
-	return "", nil
+	return nil
 }
 
-func validateLoadHistoryArgs(flag, filePath string) error {
-	if flag != "-r" {
-		return fmt.Errorf("history: invalid flag: %s", flag)
-	}
-
+func validateFilePath(filePath string) error {
 	if _, err := os.Stat(filePath); os.IsNotExist(err) {
 		return fmt.Errorf("history: file does not exist: %s", filePath)
 	}

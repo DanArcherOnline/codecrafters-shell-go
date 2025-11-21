@@ -12,6 +12,10 @@ func (h *HistoryManager) SaveCommand(line string) {
 	h.history = append(h.history, line)
 }
 
+func (h *HistoryManager) SaveHistory(history []string) {
+	h.history = append(h.history, history...)
+}
+
 func (h *HistoryManager) GetHistory() []string {
 	return h.history
 }
