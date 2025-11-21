@@ -7,7 +7,7 @@ import (
 // Executor orchestrates the EXECUTE phase of REPL
 // Pipeline: Tokenize → Parse → Expand → Resolve → Run
 type Executor struct {
-	lexer              *Tokenizer
+	lexer              *Lexer
 	parser             *Parser
 	expander           *Expander
 	commandLookup      *CommandLookup

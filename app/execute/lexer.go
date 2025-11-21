@@ -38,8 +38,8 @@ type Token struct {
 	Lexeme string
 }
 
-// Tokenizer handles splitting input into tokens while respecting quotes and escapes
-type Tokenizer struct {
+// Lexer handles splitting input into tokens while respecting quotes and escapes
+type Lexer struct {
 	input         string
 	position      int
 	tokens        []Token
@@ -49,14 +49,14 @@ type Tokenizer struct {
 }
 
 // NewLexer creates a new tokenizer for the given input
-func NewLexer() *Tokenizer {
-	return &Tokenizer{
+func NewLexer() *Lexer {
+	return &Lexer{
 		quotingState: Unquoted,
 	}
 }
 
 // Tokenize processes the input and returns a slice of tokens
-func (t *Tokenizer) Tokenize(input string) []Token {
+func (t *Lexer) Tokenize(input string) []Token {
 	t.resetState()
 
 	t.input = input
@@ -69,14 +69,14 @@ func (t *Tokenizer) Tokenize(input string) []Token {
 	return t.tokens
 }
 
-func (t *Tokenizer) resetState() {
+func (t *Lexer) resetState() {
 	t.tokens = []Token{}
 	t.currentLexeme.Reset()
 	t.quotingState = Unquoted
 	t.inEscape = false
 }
 
-func (t *Tokenizer) processChar(char rune) {
+func (t *Lexer) processChar(char rune) {
 	switch {
 	case t.shouldStartEscape(char):
 		t.inEscape = true
@@ -102,11 +102,11 @@ func (t *Tokenizer) processChar(char rune) {
 	}
 }
 
-func (t *Tokenizer) isPotentialRedirectionChar(char rune) bool {
+func (t *Lexer) isPotentialRedirectionChar(char rune) bool {
 	return (char == '>' || char == '1' || char == '2') && t.quotingState == Unquoted && !t.inEscape
 }
 
-func (t *Tokenizer) parsePotentialRedirection() bool {
+func (t *Lexer) parsePotentialRedirection() bool {
 	if t.position >= len(t.input) {
 		return false
 	}
@@ -136,7 +136,7 @@ func (t *Tokenizer) parsePotentialRedirection() bool {
 	return false
 }
 
-func (t *Tokenizer) commitRedirectionOperator(tokenType TokenType, lexeme string, advanceBy int) {
+func (t *Lexer) commitRedirectionOperator(tokenType TokenType, lexeme string, advanceBy int) {
 	if t.currentLexeme.Len() > 0 {
 		t.commitCurrentToken()
 	}
@@ -144,7 +144,7 @@ func (t *Tokenizer) commitRedirectionOperator(tokenType TokenType, lexeme string
 	t.position += advanceBy
 }
 
-func (t *Tokenizer) commitCurrentToken() {
+func (t *Lexer) commitCurrentToken() {
 	if t.currentLexeme.Len() == 0 {
 		return
 	}
@@ -156,11 +156,11 @@ func (t *Tokenizer) commitCurrentToken() {
 	t.currentLexeme.Reset()
 }
 
-func (t *Tokenizer) shouldEnterQuote(char rune) bool {
+func (t *Lexer) shouldEnterQuote(char rune) bool {
 	return t.quotingState == Unquoted && t.isQuoteChar(char)
 }
 
-func (t *Tokenizer) shouldExitQuote(char rune) bool {
+func (t *Lexer) shouldExitQuote(char rune) bool {
 	switch t.quotingState {
 	case SingleQuoted:
 		return char == singleQuoteChar
@@ -171,7 +171,7 @@ func (t *Tokenizer) shouldExitQuote(char rune) bool {
 	}
 }
 
-func (t *Tokenizer) enterQuote(char rune) {
+func (t *Lexer) enterQuote(char rune) {
 	switch char {
 	case singleQuoteChar:
 		t.quotingState = SingleQuoted
@@ -180,15 +180,15 @@ func (t *Tokenizer) enterQuote(char rune) {
 	}
 }
 
-func (t *Tokenizer) exitQuote() {
+func (t *Lexer) exitQuote() {
 	t.quotingState = Unquoted
 }
 
-func (t *Tokenizer) isQuoteChar(char rune) bool {
+func (t *Lexer) isQuoteChar(char rune) bool {
 	return char == singleQuoteChar || char == doubleQuoteChar
 }
 
-func (t *Tokenizer) shouldStartEscape(char rune) bool {
+func (t *Lexer) shouldStartEscape(char rune) bool {
 	if char != backslashChar || t.inEscape {
 		return false
 	}
@@ -204,7 +204,7 @@ func (t *Tokenizer) shouldStartEscape(char rune) bool {
 	return true
 }
 
-func (t *Tokenizer) isEscapableInDoubleQuotes() bool {
+func (t *Lexer) isEscapableInDoubleQuotes() bool {
 	if t.position+1 >= len(t.input) {
 		return false
 	}
@@ -213,7 +213,7 @@ func (t *Tokenizer) isEscapableInDoubleQuotes() bool {
 	return t.canEscapeInDoubleQuotes(nextChar)
 }
 
-func (t *Tokenizer) canEscapeInDoubleQuotes(char rune) bool {
+func (t *Lexer) canEscapeInDoubleQuotes(char rune) bool {
 	switch char {
 	case doubleQuoteChar, backslashChar, dollarChar, backtickChar:
 		return true
@@ -222,11 +222,11 @@ func (t *Tokenizer) canEscapeInDoubleQuotes(char rune) bool {
 	}
 }
 
-func (t *Tokenizer) handleEscapedChar(char rune) {
+func (t *Lexer) handleEscapedChar(char rune) {
 	t.currentLexeme.WriteRune(char)
 	t.inEscape = false
 }
 
-func (t *Tokenizer) isWordDelimiter(char rune) bool {
+func (t *Lexer) isWordDelimiter(char rune) bool {
 	return char == spaceChar && t.quotingState == Unquoted
 }
