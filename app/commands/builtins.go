@@ -1,7 +1,9 @@
 package commands
 
-// CommandFunc is the signature for builtin command functions
-type CommandFunc func(args []string) (out string, err error)
+// Command defines the interface for builtin commands
+type Command interface {
+	Execute(args []string) (out string, err error)
+}
 
 // HistoryProvider defines the interface for accessing command history
 type HistoryProvider interface {
@@ -9,18 +11,19 @@ type HistoryProvider interface {
 	LoadHistory(history []string)
 	SaveCommand(history string)
 	SaveHistory(history []string)
+	AppendHistory(history []string)
 }
 
 // Commands manages the builtin command registry
 type Commands struct {
-	registry       map[string]CommandFunc
+	registry       map[string]Command
 	historyManager HistoryProvider
 }
 
 // NewCommands creates a new commands registry with all builtins registered
 func NewCommands(historyManager HistoryProvider) *Commands {
 	c := &Commands{
-		registry:       make(map[string]CommandFunc),
+		registry:       make(map[string]Command),
 		historyManager: historyManager,
 	}
 	c.registerBuiltins()
@@ -28,16 +31,19 @@ func NewCommands(historyManager HistoryProvider) *Commands {
 }
 
 func (c *Commands) registerBuiltins() {
-	c.registry["exit"] = c.Exit
-	c.registry["echo"] = c.Echo
-	c.registry["type"] = c.Type
-	c.registry["pwd"] = c.Pwd
-	c.registry["cd"] = c.Cd
-	c.registry["history"] = c.History
+	c.registry["exit"] = &ExitCommand{}
+	c.registry["echo"] = &EchoCommand{}
+	c.registry["type"] = &TypeCommand{commands: c}
+	c.registry["pwd"] = &PwdCommand{}
+	c.registry["cd"] = &CdCommand{}
+	c.registry["history"] = &HistoryCommand{
+		commands:          c,
+		lastAppendedIndex: make(map[string]int),
+	}
 }
 
 // Get retrieves a builtin command by name
-func (c *Commands) Get(name string) (CommandFunc, bool) {
+func (c *Commands) Get(name string) (Command, bool) {
 	cmd, exists := c.registry[name]
 	return cmd, exists
 }

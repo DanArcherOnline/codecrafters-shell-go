@@ -41,7 +41,7 @@ func (e *ExternalExecutable) Close() error {
 }
 
 type BuiltinExecutable struct {
-	builtinFunc commands.CommandFunc
+	command     commands.Command
 	args        []string
 	stdout      io.Writer
 	stderr      io.Writer
@@ -49,7 +49,7 @@ type BuiltinExecutable struct {
 }
 
 func (b *BuiltinExecutable) Execute() {
-	output, err := b.builtinFunc(b.args)
+	output, err := b.command.Execute(b.args)
 	if err != nil {
 		//Phase 3: Print (Command Stderr)
 		fmt.Fprintf(b.stderr, "%s\n", err.Error())
@@ -154,7 +154,7 @@ func (*RedirectionHandler) setupExternalCmdRedirections(ast *AbstractSyntaxTree,
 }
 
 func (*RedirectionHandler) setupBuiltInCmdRedirections(builtinRegistry *commands.Commands, ast *AbstractSyntaxTree, fileHandles []*os.File, stdout *os.File, stderr *os.File) (ExecutableCommand, error) {
-	builtinFunc, exists := builtinRegistry.Get(ast.Name)
+	command, exists := builtinRegistry.Get(ast.Name)
 	if !exists {
 		for _, f := range fileHandles {
 			err := f.Close()
@@ -165,7 +165,7 @@ func (*RedirectionHandler) setupBuiltInCmdRedirections(builtinRegistry *commands
 		return nil, fmt.Errorf("builtin command not found: %s", ast.Name)
 	}
 	return &BuiltinExecutable{
-		builtinFunc: builtinFunc,
+		command:     command,
 		args:        ast.Args,
 		stdout:      stdout,
 		stderr:      stderr,

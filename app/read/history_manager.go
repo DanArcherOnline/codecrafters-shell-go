@@ -23,3 +23,7 @@ func (h *HistoryManager) GetHistory() []string {
 func (h *HistoryManager) LoadHistory(history []string) {
 	h.history = append(h.history, history...)
 }
+
+func (h *HistoryManager) AppendHistory(history []string) {
+	h.history = append(history, h.history...)
+}

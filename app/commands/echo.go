@@ -2,9 +2,11 @@ package commands
 
 import "strings"
 
-// Echo prints arguments separated by spaces
-func (c *Commands) Echo(args []string) (string, error) {
+// EchoCommand implements the echo builtin command
+type EchoCommand struct{}
+
+// Execute runs the echo command
+func (e *EchoCommand) Execute(args []string) (string, error) {
 	output := strings.Join(args, " ")
 	return output, nil
 }
-

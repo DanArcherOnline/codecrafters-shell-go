@@ -5,8 +5,11 @@ import (
 	"os"
 )
 
-// Pwd prints the current working directory
-func (c *Commands) Pwd(args []string) (string, error) {
+// PwdCommand implements the pwd builtin command
+type PwdCommand struct{}
+
+// Execute prints the current working directory
+func (p *PwdCommand) Execute(args []string) (string, error) {
 	if len(args) > 0 {
 		return "", fmt.Errorf("pwd: too many arguments")
 	}

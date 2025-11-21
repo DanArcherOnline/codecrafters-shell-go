@@ -5,8 +5,11 @@ import (
 	"os"
 )
 
-// Cd changes the current working directory
-func (c *Commands) Cd(args []string) (string, error) {
+// CdCommand implements the cd builtin command
+type CdCommand struct{}
+
+// Execute changes the current working directory
+func (c *CdCommand) Execute(args []string) (string, error) {
 	if len(args) == 0 {
 		return "", fmt.Errorf("cd: missing directory argument")
 	}
@@ -35,4 +38,3 @@ func (c *Commands) Cd(args []string) (string, error) {
 
 	return "", nil
 }
-

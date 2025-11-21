@@ -6,9 +6,12 @@ import (
 	"strconv"
 )
 
-// Exit terminates the shell with an optional exit code.
+// ExitCommand implements the exit builtin command
+type ExitCommand struct{}
+
+// Execute terminates the shell with an optional exit code.
 // 0 for success, 1 for failure.
-func (c *Commands) Exit(args []string) (string, error) {
+func (e *ExitCommand) Execute(args []string) (string, error) {
 	exitCode := 0
 
 	if len(args) > 0 {
