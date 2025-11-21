@@ -72,23 +72,19 @@ func (ac *AutoCompleter) handleMultipleMatches(prefix string, matches []string) 
 
 	longestPrefix := ac.cache.FindLongestCommonPrefix(prefix)
 
-	if len(longestPrefix) > len(prefix) {
+	if ac.canCompleteToLongestPrefix(longestPrefix, prefix) {
 		ac.resetPrefixState()
 		return ac.createCompletionSuffix(longestPrefix, prefix, false), len(prefix)
 	}
 
-	if len(longestPrefix) == len(prefix) {
-		if prefix != ac.lastPrefix {
-			ac.beep()
-			ac.lastPrefix = prefix
-			return [][]rune{}, len(prefix)
-		}
-		ac.displaySuggestions(matches)
-		ac.rl.Refresh()
-		ac.resetPrefixState()
-		return [][]rune{}, len(prefix)
-	}
+	return ac.handleNoCompletionPossible(prefix, matches)
+}
 
+func (ac *AutoCompleter) canCompleteToLongestPrefix(longestPrefix, currentPrefix string) bool {
+	return len(longestPrefix) > len(currentPrefix)
+}
+
+func (ac *AutoCompleter) handleNoCompletionPossible(prefix string, matches []string) ([][]rune, int) {
 	if prefix != ac.lastPrefix {
 		ac.beep()
 		ac.lastPrefix = prefix

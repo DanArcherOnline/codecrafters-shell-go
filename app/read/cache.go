@@ -54,29 +54,44 @@ func (*AutoCompleterCache) findLongestCommonPrefix(matches []string) string {
 		return matches[0]
 	}
 
-	firstRunes := []rune(matches[0])
-	minLength := len(firstRunes)
+	allRunes := convertMatchesToRunes(matches)
+	minLength := findMinimumLength(allRunes)
+	commonPrefixLength := findCommonPrefixLength(allRunes, minLength)
 
+	return string(allRunes[0][:commonPrefixLength])
+}
+
+func convertMatchesToRunes(matches []string) [][]rune {
 	allRunes := make([][]rune, len(matches))
-	allRunes[0] = firstRunes
-	for i, match := range matches[1:] {
-		matchRunes := []rune(match)
-		allRunes[i+1] = matchRunes
-		if len(matchRunes) < minLength {
-			minLength = len(matchRunes)
+	for i, match := range matches {
+		allRunes[i] = []rune(match)
+	}
+	return allRunes
+}
+
+func findMinimumLength(allRunes [][]rune) int {
+	minLength := len(allRunes[0])
+	for _, runes := range allRunes[1:] {
+		if len(runes) < minLength {
+			minLength = len(runes)
 		}
 	}
+	return minLength
+}
 
-	for i := 0; i < minLength; i++ {
-		char := firstRunes[i]
-		for j := 1; j < len(allRunes); j++ {
-			if allRunes[j][i] != char {
-				return string(firstRunes[:i])
+func findCommonPrefixLength(allRunes [][]rune, maxPossibleLength int) int {
+	firstRunes := allRunes[0]
+
+	for i := 0; i < maxPossibleLength; i++ {
+		expectedChar := firstRunes[i]
+		for _, otherRunes := range allRunes[1:] {
+			if otherRunes[i] != expectedChar {
+				return i
 			}
 		}
 	}
 
-	return string(firstRunes[:minLength])
+	return maxPossibleLength
 }
 
 // ensureFresh checks if the cache needs to be refreshed and updates it if necessary
