@@ -17,15 +17,22 @@ type Executor struct {
 }
 
 // NewExecutor creates a new executor for the EXECUTE phase.
-func NewExecutor() *Executor {
-	cmds := commands.NewCommands()
+func NewExecutor(
+	lexer *Lexer,
+	parser *Parser,
+	expander *Expander,
+	commandLookup *CommandLookup,
+	redirectionHandler *RedirectionHandler,
+	processManager *ProcessManager,
+	cmds *commands.Commands,
+) *Executor {
 	return &Executor{
-		lexer:              NewLexer(),
-		parser:             NewParser(),
-		expander:           NewExpander(),
-		commandLookup:      NewCommandLookup(cmds),
-		redirectionHandler: NewRedirectionHandler(),
-		processManager:     NewProcessManager(),
+		lexer:              lexer,
+		parser:             parser,
+		expander:           expander,
+		commandLookup:      commandLookup,
+		redirectionHandler: redirectionHandler,
+		processManager:     processManager,
 		commands:           cmds,
 	}
 }

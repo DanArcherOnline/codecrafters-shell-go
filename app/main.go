@@ -12,7 +12,8 @@ import (
 )
 
 func main() {
-	cmds := commands.NewCommands()
+	historyManager := read.NewHistoryManager()
+	cmds := commands.NewCommands(historyManager)
 
 	rl, err := read.NewReadline()
 	if err != nil {
@@ -21,10 +22,16 @@ func main() {
 	}
 
 	completer := read.NewAutoCompleter(cmds, rl)
-	reader := read.NewReader(rl, completer)
+	reader := read.NewReader(rl, completer, historyManager)
 	defer reader.Close()
 
-	executor := execute.NewExecutor()
+	lexer := execute.NewLexer()
+	parser := execute.NewParser()
+	expander := execute.NewExpander()
+	commandLookup := execute.NewCommandLookup(cmds)
+	redirectionHandler := execute.NewRedirectionHandler()
+	processManager := execute.NewProcessManager()
+	executor := execute.NewExecutor(lexer, parser, expander, commandLookup, redirectionHandler, processManager, cmds)
 	printer := print.NewPrinter()
 
 	// REPL: Read → Execute → Print Loop

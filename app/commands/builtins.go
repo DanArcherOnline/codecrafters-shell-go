@@ -3,15 +3,22 @@ package commands
 // CommandFunc is the signature for builtin command functions
 type CommandFunc func(args []string) (out string, err error)
 
+// HistoryProvider defines the interface for accessing command history
+type HistoryProvider interface {
+	GetHistory() []string
+}
+
 // Commands manages the builtin command registry
 type Commands struct {
-	registry map[string]CommandFunc
+	registry       map[string]CommandFunc
+	historyManager HistoryProvider
 }
 
 // NewCommands creates a new commands registry with all builtins registered
-func NewCommands() *Commands {
+func NewCommands(historyManager HistoryProvider) *Commands {
 	c := &Commands{
-		registry: make(map[string]CommandFunc),
+		registry:       make(map[string]CommandFunc),
+		historyManager: historyManager,
 	}
 	c.registerBuiltins()
 	return c
@@ -23,6 +30,7 @@ func (c *Commands) registerBuiltins() {
 	c.registry["type"] = c.Type
 	c.registry["pwd"] = c.Pwd
 	c.registry["cd"] = c.Cd
+	c.registry["history"] = c.History
 }
 
 // Get retrieves a builtin command by name
