@@ -57,13 +57,38 @@ func (ac *AutoCompleter) handleCompletion(prefix string, matches []string) ([][]
 
 	if len(matches) == 1 {
 		ac.resetPrefixState()
-		return ac.createCompletionSuffix(matches[0], prefix), len(prefix)
+		return ac.createCompletionSuffix(matches[0], prefix, true), len(prefix)
 	}
 
 	return ac.handleMultipleMatches(prefix, matches)
 }
 
 func (ac *AutoCompleter) handleMultipleMatches(prefix string, matches []string) ([][]rune, int) {
+	if prefix == "" {
+		ac.beep()
+		ac.resetPrefixState()
+		return [][]rune{}, 0
+	}
+
+	longestPrefix := ac.cache.FindLongestCommonPrefix(prefix)
+
+	if len(longestPrefix) > len(prefix) {
+		ac.resetPrefixState()
+		return ac.createCompletionSuffix(longestPrefix, prefix, false), len(prefix)
+	}
+
+	if len(longestPrefix) == len(prefix) {
+		if prefix != ac.lastPrefix {
+			ac.beep()
+			ac.lastPrefix = prefix
+			return [][]rune{}, len(prefix)
+		}
+		ac.displaySuggestions(matches)
+		ac.rl.Refresh()
+		ac.resetPrefixState()
+		return [][]rune{}, len(prefix)
+	}
+
 	if prefix != ac.lastPrefix {
 		ac.beep()
 		ac.lastPrefix = prefix
@@ -76,8 +101,11 @@ func (ac *AutoCompleter) handleMultipleMatches(prefix string, matches []string) 
 	return [][]rune{}, len(prefix)
 }
 
-func (ac *AutoCompleter) createCompletionSuffix(match string, prefix string) [][]rune {
-	suffix := match[len(prefix):] + " "
+func (ac *AutoCompleter) createCompletionSuffix(match string, prefix string, addSpace bool) [][]rune {
+	suffix := match[len(prefix):]
+	if addSpace {
+		suffix += " "
+	}
 	return [][]rune{[]rune(suffix)}
 }
 

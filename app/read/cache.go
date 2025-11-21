@@ -37,6 +37,48 @@ func (c *AutoCompleterCache) FindMatches(prefix string) []string {
 	return matches
 }
 
+// FindLongestCommonPrefix returns the longest common prefix among all commands that start with the given prefix
+func (c *AutoCompleterCache) FindLongestCommonPrefix(prefix string) string {
+	c.ensureFresh()
+	matches := c.cacheTrie.FindAllWithPrefix(prefix)
+	sort.Strings(matches)
+	return c.findLongestCommonPrefix(matches)
+}
+
+func (*AutoCompleterCache) findLongestCommonPrefix(matches []string) string {
+	if len(matches) == 0 {
+		return ""
+	}
+
+	if len(matches) == 1 {
+		return matches[0]
+	}
+
+	firstRunes := []rune(matches[0])
+	minLength := len(firstRunes)
+
+	allRunes := make([][]rune, len(matches))
+	allRunes[0] = firstRunes
+	for i, match := range matches[1:] {
+		matchRunes := []rune(match)
+		allRunes[i+1] = matchRunes
+		if len(matchRunes) < minLength {
+			minLength = len(matchRunes)
+		}
+	}
+
+	for i := 0; i < minLength; i++ {
+		char := firstRunes[i]
+		for j := 1; j < len(allRunes); j++ {
+			if allRunes[j][i] != char {
+				return string(firstRunes[:i])
+			}
+		}
+	}
+
+	return string(firstRunes[:minLength])
+}
+
 // ensureFresh checks if the cache needs to be refreshed and updates it if necessary
 func (c *AutoCompleterCache) ensureFresh() {
 	currentPath := os.Getenv("PATH")
