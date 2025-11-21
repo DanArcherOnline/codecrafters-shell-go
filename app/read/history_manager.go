@@ -8,10 +8,14 @@ func NewHistoryManager() *HistoryManager {
 	return &HistoryManager{}
 }
 
-func (h *HistoryManager) Save(line string) {
+func (h *HistoryManager) SaveCommand(line string) {
 	h.history = append(h.history, line)
 }
 
 func (h *HistoryManager) GetHistory() []string {
 	return h.history
+}
+
+func (h *HistoryManager) LoadHistory(history []string) {
+	h.history = append(h.history, history...)
 }

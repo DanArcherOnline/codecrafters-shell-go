@@ -6,6 +6,8 @@ type CommandFunc func(args []string) (out string, err error)
 // HistoryProvider defines the interface for accessing command history
 type HistoryProvider interface {
 	GetHistory() []string
+	LoadHistory(history []string)
+	SaveCommand(history string)
 }
 
 // Commands manages the builtin command registry

@@ -25,7 +25,7 @@ func (r *Reader) Read() (string, error) {
 		return "", err
 	}
 
-	r.historyManager.Save(line)
+	r.historyManager.SaveCommand(line)
 
 	return line, nil
 }
