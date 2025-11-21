@@ -48,75 +48,117 @@ classDiagram
 
     %% Read Package - READ Phase
     class Reader {
-        +NewReader() *Reader
+        +NewReader(rl, completer) *Reader
         +Read() string, error
+        +Close() error
     }
 
     class Input {
-        +NewInput(scanner) *Input
+        +NewInput(rl, completer) *Input
         +Capture() string, error
+        +Close() error
+    }
+
+    class AutoCompleter {
+        +NewAutoCompleter(cmds, rl) *AutoCompleter
+        +Do(line, cursorPos) [][]rune, int
+    }
+
+    class AutoCompleterCache {
+        +NewAutoCompleterCache(cmds) *AutoCompleterCache
+        +FindMatches(prefix) []string
+        +FindLongestCommonPrefix(prefix) string
+    }
+
+    class Trie {
+        +New() *Trie
+        +Insert(word)
+        +FindAllWithPrefix(prefix) []string
+        +Clear()
     }
 
     %% Execute Package - EXECUTE Phase
     class Executor {
         +NewExecutor() *Executor
-        +Execute(input string) *ExecutionResult
+        +Execute(input string) *CommandFailure
     }
 
-    class ExecutionResult {
-        +Output: string
-        +StdOutPrinter: StdPrinter
-        +StdErr: string
-        +StdErrPrinter: StdPrinter
-        +NeedsPrinting: bool
-    }
-
-    class Tokenizer {
-        +NewTokenizer(input string) *Tokenizer
-        +Tokenize() []Token
+    class Lexer {
+        +NewLexer() *Lexer
+        +Tokenize(input string) []Token
+        +quotingState: QuotingState
+        +inEscape: bool
     }
 
     class Token {
         +Type: TokenType
-        +Fragments: []Fragment
-        +RawValue: string
-        +Value() string
+        +Lexeme: string
     }
 
-    class Fragment {
-        +Value: string
-        +Status: QuotingStatus
+    class Parser {
+        +NewParser() *Parser
+        +Parse(tokens []Token) *AbstractSyntaxTree, error
+    }
+
+    class AbstractSyntaxTree {
+        +Name: string
+        +Args: []string
+        +Type: CommandType
+        +FilePath: string
+        +Redirections: []Redirection
+    }
+
+    class Redirection {
+        +FD: int
+        +Op: RedirectionType
+        +Target: string
     }
 
     class Expander {
         +NewExpander() *Expander
-        +Expand(tokens []Token) []Token
+        +Expand(ast *AbstractSyntaxTree)
     }
 
-    class Resolver {
-        +NewResolver(cmds *Commands) *Resolver
-        +Resolve(tokens []Token) *ResolvedCommand
+    class CommandLookup {
+        +NewCommandLookup(cmds) *CommandLookup
+        +DetermineCommandType(ast *AbstractSyntaxTree)
     }
 
-    class ResolvedCommand {
-        +Name: string
-        +Args: []string
-        +Type: CommandType
-        +Builtin: CommandFunc
-        +Path: string
-        +StdOut: StdPrinter
-        +StdErr: StdPrinter
+    class RedirectionHandler {
+        +NewRedirectionHandler() *RedirectionHandler
+        +HandleRedirections(ast, cmds) ExecutableCommand, error
     }
 
-    class Runner {
-        +NewRunner() *Runner
-        +Run(cmd *ResolvedCommand) *RunResult
+    class ExecutableCommand {
+        <<interface>>
+        +Execute()
+        +Close() error
     }
 
-    class RunResult {
-        +StdOut: string
-        +StdErr: string
-        +NeedsPrinting: bool
+    class BuiltinExecutable {
+        +builtinFunc: CommandFunc
+        +args: []string
+        +stdout: io.Writer
+        +stderr: io.Writer
+        +fileHandles: []*os.File
+        +Execute()
+        +Close() error
+    }
+
+    class ExternalExecutable {
+        +cmd: *exec.Cmd
+        +fileHandles: []*os.File
+        +Execute()
+        +Close() error
+    }
+
+    class ProcessManager {
+        +NewProcessManager() *ProcessManager
+        +exec(executable ExecutableCommand) *CommandFailure
+    }
+
+    class CommandFailure {
+        +Message: string
     }
 
     %% Commands Package
@@ -124,6 +166,7 @@ classDiagram
         +NewCommands() *Commands
         +Get(name string) CommandFunc, bool
         +Exists(name string) bool
+        +GetAll() []string
         +Exit(args []string) string, error
         +Echo(args []string) string, error
         +Type(args []string) string, error
@@ -131,60 +174,45 @@ classDiagram
         +Cd(args []string) string, error
     }
 
-    class GetExecutablesPath {
+    class FindExecutablesPath {
         <<function>>
-        +GetExecutablesPath(name string) string, bool
+        +FindExecutablesPath(name string) string, bool
     }
 
     %% Print Package - PRINT Phase
     class Printer {
-        +NewPrinter(strategy StdPrinter) *Printer
+        +NewPrinter() *Printer
         +Print(output string)
-    }
-
-    class StdPrinter {
-        <<interface>>
-        +Print(output string) error
-        +Writer() io.Writer
-    }
-
-    class ConsolePrinter {
-        +NewConsolePrinter() *ConsolePrinter
-        +NewConsoleStderrPrinter() *ConsolePrinter
-        +Print(output string) error
-        +Writer() io.Writer
-    }
-
-    class FilePrinter {
-        +NewFilePrinter(filePath string, append bool) *FilePrinter
-        +Print(output string) error
-        +Writer() io.Writer
-        +Close() error
     }
 
     %% Enumerations
     class TokenType {
         <<enumeration>>
         TokenWord
-        OutputRedirection
-        ErrRedirection
-        OutputAppend
-        ErrAppend
+        RedirectionOut
+        RedirectionErr
+        AppendOut
+        AppendErr
     }
 
-    class QuotingStatus {
+    class QuotingState {
         <<enumeration>>
         Unquoted
         SingleQuoted
         DoubleQuoted
-        EscapedContent
+    }
+
+    class RedirectionType {
+        <<enumeration>>
+        RedirOverwrite
+        RedirAppend
     }
 
     class CommandType {
         <<enumeration>>
+        CommandNotFound
         BuiltinCommand
         ExternalCommand
-        UnknownCommand
     }
 
     class CommandFunc {
@@ -198,60 +226,74 @@ classDiagram
     Main --> Printer : uses
 
     Reader --> Input : has
+    Input --> AutoCompleter : uses
+    AutoCompleter --> AutoCompleterCache : has
+    AutoCompleterCache --> Trie : uses
+    AutoCompleterCache --> Commands : references
 
+    Executor --> Lexer : has
+    Executor --> Parser : has
     Executor --> Expander : has
-    Executor --> Resolver : has
-    Executor --> Runner : has
-    Executor ..> Tokenizer : creates
-    Executor ..> ExecutionResult : returns
+    Executor --> CommandLookup : has
+    Executor --> RedirectionHandler : has
+    Executor --> ProcessManager : has
+    Executor --> Commands : has
+    Executor ..> CommandFailure : returns
 
-    Tokenizer --> Token : creates
-    Token --> Fragment : contains
+    Lexer --> Token : creates
+    Lexer --> QuotingState : uses
     Token --> TokenType : has
-    Fragment --> QuotingStatus : has
 
-    Expander ..> Token : processes
-    Expander ..> Fragment : processes
+    Parser --> AbstractSyntaxTree : creates
+    AbstractSyntaxTree --> Redirection : contains
+    AbstractSyntaxTree --> CommandType : has
+    Redirection --> RedirectionType : has
 
-    Resolver --> Commands : has
-    Resolver --> ResolvedCommand : creates
-    Resolver --> StdPrinter : creates
-    ResolvedCommand --> CommandType : has
-    ResolvedCommand --> CommandFunc : references
-    ResolvedCommand --> StdPrinter : has
+    Expander ..> AbstractSyntaxTree : modifies
 
-    Runner ..> ResolvedCommand : executes
-    Runner --> RunResult : returns
+    CommandLookup --> Commands : has
+    CommandLookup ..> AbstractSyntaxTree : modifies
+    CommandLookup ..> FindExecutablesPath : uses
+
+    RedirectionHandler ..> AbstractSyntaxTree : processes
+    RedirectionHandler --> ExecutableCommand : creates
+    RedirectionHandler --> Commands : uses
+    ExecutableCommand <|.. BuiltinExecutable : implements
+    ExecutableCommand <|.. ExternalExecutable : implements
+    BuiltinExecutable --> CommandFunc : uses
+
+    ProcessManager ..> ExecutableCommand : executes
+    ProcessManager ..> CommandFailure : returns
 
     Commands --> CommandFunc : stores
-    Commands ..> GetExecutablesPath : uses
-
-    Printer --> StdPrinter : uses
-    StdPrinter <|.. ConsolePrinter : implements
-    StdPrinter <|.. FilePrinter : implements
-    ExecutionResult --> StdPrinter : contains
 ```
 
 ## Architecture Overview
 
 **Main Components:**
-1. **READ Phase**: `Reader` and `Input` handle user input
-2. **EXECUTE Phase**: `Executor` orchestrates a 4-step pipeline:
-   - **Tokenize**: `Tokenizer` parses input into `Token` objects with `Fragment`s, including redirection operators (`>`, `>>`, `2>`, `2>>`)
-   - **Expand**: `Expander` processes quotes and tilde expansion on tokens
-   - **Resolve**: `Resolver` determines command type using `Commands` registry and processes redirections to create `StdPrinter` strategies
-   - **Run**: `Runner` executes the `ResolvedCommand` and returns `RunResult` with stdout/stderr output
-3. **PRINT Phase**: `Printer` uses `StdPrinter` strategy pattern to output results (console or file redirection)
+1. **READ Phase**: `Reader` and `Input` handle user input using the `readline` library
+   - `AutoCompleter` provides tab completion for builtin and external commands
+   - `AutoCompleterCache` maintains a `Trie` data structure for efficient prefix matching
+   - Cache automatically refreshes when PATH environment variable changes
+2. **EXECUTE Phase**: `Executor` orchestrates a 5-step pipeline:
+   - **Tokenize**: `Lexer` parses input into `Token` objects with `Type` and `Lexeme`, recognizing redirection operators (`>`, `>>`, `2>`, `2>>`) as separate token types. The `Lexer` maintains a `QuotingState` (Unquoted, SingleQuoted, DoubleQuoted) to properly handle quoted content and escape sequences
+   - **Parse**: `Parser` converts tokens into an `AbstractSyntaxTree` (AST) containing command name, arguments, and redirections
+   - **Expand**: `Expander` processes tilde expansion (`~`) in command arguments and redirection targets
+   - **Command Lookup**: `CommandLookup` determines command type (Builtin, External, or NotFound) by checking the `Commands` registry and PATH environment variable
+   - **Handle Redirections**: `RedirectionHandler` processes redirections and creates `ExecutableCommand` implementations (`BuiltinExecutable` or `ExternalExecutable`) with appropriate file handles
+   - **Execute**: `ProcessManager` executes the `ExecutableCommand` and handles cleanup
+3. **PRINT Phase**: `Printer` outputs command failures to stdout
 
 **Key Design Patterns:**
-- **Pipeline Pattern**: The Executor implements a clear pipeline (Tokenize → Expand → Resolve → Run)
-- **Strategy Pattern**: 
-  - Commands are registered as functions (`CommandFunc`) in a registry
-  - Output uses `StdPrinter` interface with `ConsolePrinter` and `FilePrinter` implementations
-- **Enum Types**: `TokenType` (including redirection types), `QuotingStatus`, and `CommandType` define state machines
+- **Pipeline Pattern**: The Executor implements a clear pipeline (Tokenize → Parse → Expand → Command Lookup → Handle Redirections → Execute)
+- **Command Registry Pattern**: Builtin commands are registered as functions (`CommandFunc`) in the `Commands` registry
+- **Interface Pattern**: `ExecutableCommand` interface allows polymorphic execution of builtin and external commands
+- **State Machine**: `Lexer` uses `QuotingState` internally to track quoting context during tokenization (Unquoted, SingleQuoted, DoubleQuoted), enabling proper handling of quoted strings and escape sequences
+- **Enum Types**: `TokenType`, `RedirectionType`, and `CommandType` define state machines
 
 **Key Features:**
-- **Redirection Support**: Tokenizer recognizes redirection operators (`>`, `>>`, `2>`, `2>>`) as separate token types
-- **Output Strategy**: `ResolvedCommand` includes `StdOut` and `StdErr` printers that are determined during resolution based on redirection tokens
-- **Execution Result**: `Executor.Execute()` returns `ExecutionResult` containing separate stdout/stderr output and their respective printing strategies
-- **External Command Handling**: External commands write directly to their configured printers, while builtin commands return output that needs to be printed
+- **Redirection Support**: `Lexer` recognizes redirection operators (`>`, `>>`, `2>`, `2>>`) as separate token types, which are parsed into `Redirection` structs with file descriptor, operation type, and target path
+- **File Redirection**: Redirections are handled by opening files and setting them as stdout/stderr for commands. File handles are properly closed after execution
+- **Builtin vs External Commands**: Builtin commands are executed via function calls, while external commands are executed via `exec.Command`. Both implement the `ExecutableCommand` interface
+- **Auto-completion**: Tab completion supports both builtin commands and external executables found in PATH, with intelligent prefix matching using a Trie data structure
+- **Error Handling**: Command failures are returned as `CommandFailure` structs with error messages
