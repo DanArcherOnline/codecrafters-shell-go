@@ -8,6 +8,8 @@
 
 set -e # Exit early if any commands fail
 
+export HISTFILE="/tmp/h"
+
 # Copied from .codecrafters/compile.sh
 #
 # - Edit this to change how your program compiles locally

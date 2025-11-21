@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/codecrafters-io/shell-starter-go/app/boot"
 	"github.com/codecrafters-io/shell-starter-go/app/commands"
 	"github.com/codecrafters-io/shell-starter-go/app/execute"
 	"github.com/codecrafters-io/shell-starter-go/app/print"
@@ -14,6 +15,8 @@ import (
 func main() {
 	historyManager := read.NewHistoryManager()
 	cmds := commands.NewCommands(historyManager)
+
+	boot := boot.NewBoot(historyManager)
 
 	rl, err := read.NewReadline()
 	if err != nil {
@@ -33,6 +36,8 @@ func main() {
 	processManager := execute.NewProcessManager()
 	executor := execute.NewExecutor(lexer, parser, expander, commandLookup, redirectionHandler, processManager, cmds)
 	printer := print.NewPrinter()
+
+	boot.Initialize()
 
 	// REPL: Read → Execute → Print Loop
 	for {
