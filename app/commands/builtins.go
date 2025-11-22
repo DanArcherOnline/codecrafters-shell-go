@@ -1,5 +1,7 @@
 package commands
 
+import "github.com/codecrafters-io/shell-starter-go/app/files"
+
 // Command defines the interface for builtin commands
 type Command interface {
 	Execute(args []string) (out string, err error)
@@ -9,22 +11,26 @@ type Command interface {
 type HistoryProvider interface {
 	GetHistory() []string
 	LoadHistory(history []string)
-	SaveCommand(history string)
 	SaveHistory(history []string)
 	AppendHistory(history []string)
+	LoadHistoryFromFile(filePath string) error
+	SaveHistoryToFile(filePath string) error
+	AppendHistoryToFile(filePath string) error
 }
 
 // Commands manages the builtin command registry
 type Commands struct {
 	registry       map[string]Command
 	historyManager HistoryProvider
+	fileService    *files.FileService
 }
 
 // NewCommands creates a new commands registry with all builtins registered
-func NewCommands(historyManager HistoryProvider, onExit func()) *Commands {
+func NewCommands(historyManager HistoryProvider, fileService *files.FileService, onExit func()) *Commands {
 	c := &Commands{
 		registry:       make(map[string]Command),
 		historyManager: historyManager,
+		fileService:    fileService,
 	}
 	c.registerBuiltins(onExit)
 	return c
@@ -33,12 +39,11 @@ func NewCommands(historyManager HistoryProvider, onExit func()) *Commands {
 func (c *Commands) registerBuiltins(onExit func()) {
 	c.registry["exit"] = &ExitCommand{onExit: onExit}
 	c.registry["echo"] = &EchoCommand{}
-	c.registry["type"] = &TypeCommand{commands: c}
+	c.registry["type"] = &TypeCommand{commands: c, fileService: c.fileService}
 	c.registry["pwd"] = &PwdCommand{}
-	c.registry["cd"] = &CdCommand{}
+	c.registry["cd"] = &CdCommand{fileService: c.fileService}
 	c.registry["history"] = &HistoryCommand{
-		commands:          c,
-		lastAppendedIndex: make(map[string]int),
+		commands: c,
 	}
 }
 

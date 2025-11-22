@@ -8,21 +8,24 @@ import (
 
 	"github.com/codecrafters-io/shell-starter-go/app/commands"
 	"github.com/codecrafters-io/shell-starter-go/app/data_structures/trie"
+	"github.com/codecrafters-io/shell-starter-go/app/files"
 )
 
 // AutoCompleterCache manages the cache of commands for auto-completion
 type AutoCompleterCache struct {
 	cacheTrie   *trie.Trie
 	commands    *commands.Commands
+	fileService *files.FileService
 	lastPath    string
 	dirModTimes map[string]time.Time
 }
 
 // NewAutoCompleterCache creates a new cache initialized with builtin commands
-func NewAutoCompleterCache(cmds *commands.Commands) *AutoCompleterCache {
+func NewAutoCompleterCache(cmds *commands.Commands, fileService *files.FileService) *AutoCompleterCache {
 	cache := &AutoCompleterCache{
 		cacheTrie:   trie.New(),
 		commands:    cmds,
+		fileService: fileService,
 		dirModTimes: make(map[string]time.Time),
 	}
 	cache.addBuiltinCommands()
@@ -132,12 +135,11 @@ func (c *AutoCompleterCache) addBuiltinCommands() {
 
 func (c *AutoCompleterCache) checkDirectoryChanges(path string) {
 	for _, dir := range c.getPathDirectories(path) {
-		info, err := os.Stat(dir)
+		modTime, err := c.fileService.GetModifiedTime(dir)
 		if err != nil {
 			continue
 		}
 
-		modTime := info.ModTime()
 		lastModTime, exists := c.dirModTimes[dir]
 
 		if !exists || modTime.After(lastModTime) {
@@ -172,31 +174,17 @@ func (c *AutoCompleterCache) scanAndAddDirectory(dir string) {
 }
 
 func (c *AutoCompleterCache) scanDirectory(dir string) []string {
-	entries, err := os.ReadDir(dir)
+	entries, err := c.fileService.GetAllDirEntries(dir)
 	if err != nil {
 		return nil
 	}
 
 	var executables []string
 	for _, entry := range entries {
-		if c.isExecutable(entry) {
+		if c.fileService.IsEntryExecutable(entry) {
 			executables = append(executables, entry.Name())
 		}
 	}
 
 	return executables
-}
-
-func (*AutoCompleterCache) isExecutable(entry os.DirEntry) bool {
-	if entry.IsDir() {
-		return false
-	}
-
-	info, err := entry.Info()
-	if err != nil {
-		return false
-	}
-
-	mode := info.Mode()
-	return mode.IsRegular() && (mode.Perm()&0111 != 0)
 }

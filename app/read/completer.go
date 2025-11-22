@@ -7,6 +7,7 @@ import (
 
 	"github.com/chzyer/readline"
 	"github.com/codecrafters-io/shell-starter-go/app/commands"
+	"github.com/codecrafters-io/shell-starter-go/app/files"
 )
 
 // AutoCompleter handles tab completion for builtin and external commands
@@ -26,9 +27,9 @@ func NewReadline() (*readline.Instance, error) {
 }
 
 // NewAutoCompleter creates a new autocompleter with access to builtin commands
-func NewAutoCompleter(cmds *commands.Commands, rl *readline.Instance) *AutoCompleter {
+func NewAutoCompleter(cmds *commands.Commands, rl *readline.Instance, fileService *files.FileService) *AutoCompleter {
 	return &AutoCompleter{
-		cache: NewAutoCompleterCache(cmds),
+		cache: NewAutoCompleterCache(cmds, fileService),
 		rl:    rl,
 	}
 }

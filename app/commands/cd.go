@@ -2,11 +2,14 @@ package commands
 
 import (
 	"fmt"
-	"os"
+
+	"github.com/codecrafters-io/shell-starter-go/app/files"
 )
 
 // CdCommand implements the cd builtin command
-type CdCommand struct{}
+type CdCommand struct {
+	fileService *files.FileService
+}
 
 // Execute changes the current working directory
 func (c *CdCommand) Execute(args []string) (string, error) {
@@ -20,19 +23,16 @@ func (c *CdCommand) Execute(args []string) (string, error) {
 
 	targetPath := args[0]
 
-	info, err := os.Stat(targetPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return "", fmt.Errorf("cd: %s: No such file or directory", targetPath)
-		}
-		return "", fmt.Errorf("cd: %s: %v", targetPath, err)
+	exists := c.fileService.FileExists(targetPath)
+	if !exists {
+		return "", fmt.Errorf("cd: %s: No such file or directory", targetPath)
 	}
 
-	if !info.IsDir() {
+	if !c.fileService.IsDirectory(targetPath) {
 		return "", fmt.Errorf("cd: %s: Not a directory", targetPath)
 	}
 
-	if err := os.Chdir(targetPath); err != nil {
+	if err := c.fileService.ChangeWorkingDirctory(targetPath); err != nil {
 		return "", fmt.Errorf("cd: %s: %v", targetPath, err)
 	}
 

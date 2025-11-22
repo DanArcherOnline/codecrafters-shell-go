@@ -6,16 +6,19 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/codecrafters-io/shell-starter-go/app/files"
 	"github.com/codecrafters-io/shell-starter-go/app/read"
 )
 
 type LifeCycle struct {
 	historyManager *read.HistoryManager
+	fileService    *files.FileService
 }
 
-func NewLifeCycle(historyManager *read.HistoryManager) *LifeCycle {
+func NewLifeCycle(historyManager *read.HistoryManager, fileService *files.FileService) *LifeCycle {
 	return &LifeCycle{
 		historyManager: historyManager,
+		fileService:    fileService,
 	}
 }
 
@@ -41,11 +44,11 @@ func (b *LifeCycle) loadHistory() {
 		return
 	}
 
-	if _, err := os.Stat(histFile); os.IsNotExist(err) {
+	if !b.fileService.FileExists(histFile) {
 		return
 	}
 
-	rawHistory, err := os.ReadFile(histFile)
+	rawHistory, err := b.fileService.ReadFromFile(histFile)
 	if err != nil {
 		return
 	}
@@ -67,5 +70,5 @@ func (b *LifeCycle) OnExit() {
 
 	history := b.historyManager.GetHistory()
 	content := strings.Join(history, "\n") + "\n"
-	os.WriteFile(histFile, []byte(content), 0644)
+	b.fileService.WriteToFile(histFile, []byte(content), 0644)
 }

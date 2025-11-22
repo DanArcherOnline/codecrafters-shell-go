@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/codecrafters-io/shell-starter-go/app/commands"
+	"github.com/codecrafters-io/shell-starter-go/app/files"
 )
 
 type ExecutableCommand interface {
@@ -73,10 +74,14 @@ func (b *BuiltinExecutable) Close() error {
 	return nil
 }
 
-type RedirectionHandler struct{}
+type RedirectionHandler struct {
+	fileService *files.FileService
+}
 
-func NewRedirectionHandler() *RedirectionHandler {
-	return &RedirectionHandler{}
+func NewRedirectionHandler(fileService *files.FileService) *RedirectionHandler {
+	return &RedirectionHandler{
+		fileService: fileService,
+	}
 }
 
 func (r *RedirectionHandler) HandleRedirections(ast *AbstractSyntaxTree, builtinRegistry *commands.Commands) (ExecutableCommand, error) {
@@ -128,18 +133,18 @@ func (r *RedirectionHandler) HandleRedirections(ast *AbstractSyntaxTree, builtin
 	}
 }
 
-func (*RedirectionHandler) openRedirectFile(redirection Redirection) (*os.File, error) {
-	var flags int
+func (r *RedirectionHandler) openRedirectFile(redirection Redirection) (*os.File, error) {
+	var append bool
 	switch redirection.Op {
 	case RedirOverwrite:
-		flags = os.O_CREATE | os.O_WRONLY | os.O_TRUNC
+		append = false
 	case RedirAppend:
-		flags = os.O_CREATE | os.O_WRONLY | os.O_APPEND
+		append = true
 	default:
 		return nil, fmt.Errorf("redirection error: unknown redirection operation: %v", redirection.Op)
 	}
 
-	file, err := os.OpenFile(redirection.Target, flags, 0644)
+	file, err := r.fileService.OpenFileForWriting(redirection.Target, append, 0644)
 	return file, err
 }
 
