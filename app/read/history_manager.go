@@ -4,6 +4,8 @@ type HistoryManager struct {
 	history []string
 }
 
+//TODO: incorperate file handling and remove file handling from LifeCycle and history command
+
 func NewHistoryManager() *HistoryManager {
 	return &HistoryManager{}
 }

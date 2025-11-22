@@ -21,17 +21,17 @@ type Commands struct {
 }
 
 // NewCommands creates a new commands registry with all builtins registered
-func NewCommands(historyManager HistoryProvider) *Commands {
+func NewCommands(historyManager HistoryProvider, onExit func()) *Commands {
 	c := &Commands{
 		registry:       make(map[string]Command),
 		historyManager: historyManager,
 	}
-	c.registerBuiltins()
+	c.registerBuiltins(onExit)
 	return c
 }
 
-func (c *Commands) registerBuiltins() {
-	c.registry["exit"] = &ExitCommand{}
+func (c *Commands) registerBuiltins(onExit func()) {
+	c.registry["exit"] = &ExitCommand{onExit: onExit}
 	c.registry["echo"] = &EchoCommand{}
 	c.registry["type"] = &TypeCommand{commands: c}
 	c.registry["pwd"] = &PwdCommand{}

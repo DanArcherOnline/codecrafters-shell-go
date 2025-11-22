@@ -1,4 +1,4 @@
-package boot
+package lifecycle
 
 import (
 	"os"
@@ -7,17 +7,17 @@ import (
 	"github.com/codecrafters-io/shell-starter-go/app/read"
 )
 
-type Boot struct {
+type LifeCycle struct {
 	historyManager *read.HistoryManager
 }
 
-func NewBoot(historyManager *read.HistoryManager) *Boot {
-	return &Boot{
+func NewLifeCycle(historyManager *read.HistoryManager) *LifeCycle {
+	return &LifeCycle{
 		historyManager: historyManager,
 	}
 }
 
-func (b *Boot) Initialize() {
+func (b *LifeCycle) OnEnter() {
 	histFile := os.Getenv("HISTFILE")
 	if histFile == "" {
 		return
@@ -39,4 +39,15 @@ func (b *Boot) Initialize() {
 
 	history := strings.Split(content, "\n")
 	b.historyManager.LoadHistory(history)
+}
+
+func (b *LifeCycle) OnExit() {
+	histFile := os.Getenv("HISTFILE")
+	if histFile == "" {
+		return
+	}
+
+	history := b.historyManager.GetHistory()
+	content := strings.Join(history, "\n") + "\n"
+	os.WriteFile(histFile, []byte(content), 0644)
 }

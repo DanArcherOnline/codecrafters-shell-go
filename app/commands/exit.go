@@ -7,7 +7,9 @@ import (
 )
 
 // ExitCommand implements the exit builtin command
-type ExitCommand struct{}
+type ExitCommand struct {
+	onExit func()
+}
 
 // Execute terminates the shell with an optional exit code.
 // 0 for success, 1 for failure.
@@ -22,6 +24,7 @@ func (e *ExitCommand) Execute(args []string) (string, error) {
 		exitCode = code
 	}
 
+	e.onExit()
 	os.Exit(exitCode)
 	return "", nil
 }
