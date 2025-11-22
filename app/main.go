@@ -4,9 +4,8 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
-	"syscall"
 
+	"github.com/chzyer/readline"
 	"github.com/codecrafters-io/shell-starter-go/app/commands"
 	"github.com/codecrafters-io/shell-starter-go/app/execute"
 	"github.com/codecrafters-io/shell-starter-go/app/lifecycle"
@@ -14,47 +13,80 @@ import (
 	"github.com/codecrafters-io/shell-starter-go/app/read"
 )
 
-func main() {
-	historyManager := read.NewHistoryManager()
-	lifecycle := lifecycle.NewLifeCycle(historyManager)
-	//TODO: refactor lifecycle.OnExit DI
-	cmds := commands.NewCommands(historyManager, lifecycle.OnExit)
+type Container struct {
+	HistoryManager     *read.HistoryManager
+	Lifecycle          *lifecycle.LifeCycle
+	Commands           *commands.Commands
+	Readline           *readline.Instance
+	Completer          readline.AutoCompleter
+	Reader             *read.Reader
+	Lexer              *execute.Lexer
+	Parser             *execute.Parser
+	Expander           *execute.Expander
+	CommandLookup      *execute.CommandLookup
+	RedirectionHandler *execute.RedirectionHandler
+	ProcessManager     *execute.ProcessManager
+	Executor           *execute.Executor
+	Printer            *print.Printer
+}
+
+func NewContainer() (*Container, error) {
+	c := &Container{}
+
+	c.HistoryManager = read.NewHistoryManager()
+	c.Lifecycle = lifecycle.NewLifeCycle(c.HistoryManager)
+	c.Commands = commands.NewCommands(c.HistoryManager, c.Lifecycle.OnExit)
 
 	rl, err := read.NewReadline()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "Error initializing readline:", err)
+		return nil, fmt.Errorf("error initializing readline: %w", err)
+	}
+	c.Readline = rl
+
+	c.Completer = read.NewAutoCompleter(c.Commands, c.Readline)
+	c.Reader = read.NewReader(c.Readline, c.Completer, c.HistoryManager)
+
+	c.Lexer = execute.NewLexer()
+	c.Parser = execute.NewParser()
+	c.Expander = execute.NewExpander()
+	c.CommandLookup = execute.NewCommandLookup(c.Commands)
+	c.RedirectionHandler = execute.NewRedirectionHandler()
+	c.ProcessManager = execute.NewProcessManager()
+	c.Executor = execute.NewExecutor(
+		c.Lexer,
+		c.Parser,
+		c.Expander,
+		c.CommandLookup,
+		c.RedirectionHandler,
+		c.ProcessManager,
+		c.Commands,
+	)
+	c.Printer = print.NewPrinter()
+
+	return c, nil
+}
+
+func (c *Container) Close() error {
+	if c.Reader != nil {
+		return c.Reader.Close()
+	}
+	return nil
+}
+
+func main() {
+	container, err := NewContainer()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	defer container.Close()
+	defer container.Lifecycle.OnExit()
 
-	completer := read.NewAutoCompleter(cmds, rl)
-	reader := read.NewReader(rl, completer, historyManager)
-	defer reader.Close()
-	defer lifecycle.OnExit()
+	container.Lifecycle.OnEnter()
 
-	lexer := execute.NewLexer()
-	parser := execute.NewParser()
-	expander := execute.NewExpander()
-	commandLookup := execute.NewCommandLookup(cmds)
-	redirectionHandler := execute.NewRedirectionHandler()
-	processManager := execute.NewProcessManager()
-	executor := execute.NewExecutor(lexer, parser, expander, commandLookup, redirectionHandler, processManager, cmds)
-	printer := print.NewPrinter()
-
-	lifecycle.OnEnter()
-
-	sigChan := make(chan os.Signal, 1)
-	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
-
-	go func() {
-		sig := <-sigChan
-		lifecycle.OnExit()
-		os.Exit(128 + int(sig.(syscall.Signal)))
-	}()
-
-	// REPL: Read → Execute → Print Loop
 	for {
 		// Phase 1: READ
-		input, err := reader.Read()
+		input, err := container.Reader.Read()
 		if err == io.EOF {
 			break
 		}
@@ -64,11 +96,11 @@ func main() {
 		}
 
 		// Phase 2: EXECUTE
-		failure := executor.Execute(input)
+		failure := container.Executor.Execute(input)
 
 		// Phase 3: PRINT (Command Failure)
 		if failure != nil {
-			printer.Print(failure.Message)
+			container.Printer.Print(failure.Message)
 		}
 	}
 }

@@ -2,7 +2,9 @@ package lifecycle
 
 import (
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 
 	"github.com/codecrafters-io/shell-starter-go/app/read"
 )
@@ -18,6 +20,22 @@ func NewLifeCycle(historyManager *read.HistoryManager) *LifeCycle {
 }
 
 func (b *LifeCycle) OnEnter() {
+	b.loadHistory()
+	b.listenForTerminationSignal()
+}
+
+func (b *LifeCycle) listenForTerminationSignal() {
+	sigChan := make(chan os.Signal, 1)
+	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
+
+	go func() {
+		sig := <-sigChan
+		b.OnExit()
+		os.Exit(128 + int(sig.(syscall.Signal)))
+	}()
+}
+
+func (b *LifeCycle) loadHistory() {
 	histFile := os.Getenv("HISTFILE")
 	if histFile == "" {
 		return
