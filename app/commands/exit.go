@@ -13,18 +13,19 @@ type ExitCommand struct {
 
 // Execute terminates the shell with an optional exit code.
 // 0 for success, 1 for failure.
-func (e *ExitCommand) Execute(args []string) (string, error) {
+func (e *ExitCommand) Execute(args []string) int {
 	exitCode := 0
 
 	if len(args) > 0 {
 		code, err := strconv.Atoi(args[0])
 		if err != nil || (code != 0 && code != 1) {
-			return "", fmt.Errorf("exit: invalid exit code: %s", args[0])
+			fmt.Fprintf(os.Stderr, "exit: invalid exit code: %s", args[0])
+			return 1
 		}
 		exitCode = code
 	}
 
 	e.onExit()
 	os.Exit(exitCode)
-	return "", nil
+	return 0
 }

@@ -27,7 +27,7 @@ func NewReadline() (*readline.Instance, error) {
 }
 
 // NewAutoCompleter creates a new autocompleter with access to builtin commands
-func NewAutoCompleter(cmds *commands.Commands, rl *readline.Instance, fileService *files.FileService) *AutoCompleter {
+func NewAutoCompleter(cmds *commands.BuiltInCommandRegistry, rl *readline.Instance, fileService *files.FileService) *AutoCompleter {
 	return &AutoCompleter{
 		cache: NewAutoCompleterCache(cmds, fileService),
 		rl:    rl,

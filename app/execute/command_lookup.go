@@ -2,54 +2,56 @@ package execute
 
 import (
 	"github.com/codecrafters-io/shell-starter-go/app/commands"
+	"github.com/codecrafters-io/shell-starter-go/app/execute/ast"
 	"github.com/codecrafters-io/shell-starter-go/app/files"
-)
-
-// CommandType represents the type of command
-type CommandType int
-
-const (
-	CommandNotFound CommandType = iota
-	BuiltinCommand
-	ExternalCommand
 )
 
 // CommandLookup determines whether a command is builtin or external
 // This is Sub-phase 3 of the EXECUTE phase
 type CommandLookup struct {
-	commands    *commands.Commands
+	commands    *commands.BuiltInCommandRegistry
 	fileService *files.FileService
 }
 
 // NewCommandLookup creates a new command resolver
-func NewCommandLookup(cmds *commands.Commands, fileService *files.FileService) *CommandLookup {
+func NewCommandLookup(cmds *commands.BuiltInCommandRegistry, fileService *files.FileService) *CommandLookup {
 	return &CommandLookup{
 		commands:    cmds,
 		fileService: fileService,
 	}
 }
 
-// Resolve determines the type and location of a command
-func (r *CommandLookup) DetermineCommandType(ast *AbstractSyntaxTree) {
+// DetermineCommandType determines the type and location of commands in the AST
+func (r *CommandLookup) DetermineCommandType(astTree *ast.AbstractSyntaxTree) {
+	switch root := astTree.Root.(type) {
+	case *ast.PipelineStatement:
+		for _, command := range root.Commands {
+			r.determineCommandType(command)
+		}
+	case *ast.CommandNode:
+		r.determineCommandType(root)
+	}
+}
 
-	commandName := ast.Name
+func (r *CommandLookup) determineCommandType(command *ast.CommandNode) {
+	commandName := command.Name
 
 	if _, exists := r.commands.Get(commandName); exists {
-		ast.Type = BuiltinCommand
-		ast.FilePath = commandName
+		command.Type = ast.BuiltinCommand
+		command.FilePath = commandName
 		return
 	}
 
 	if path, found := r.fileService.FindExecutableInPath(commandName); found {
 		if !r.fileService.IsFileExecutable(path) {
-			ast.Type = CommandNotFound
+			command.Type = ast.CommandNotFound
 			return
 		}
 
-		ast.Type = ExternalCommand
-		ast.FilePath = path
+		command.Type = ast.ExternalCommand
+		command.FilePath = path
 		return
 	}
 
-	ast.Type = CommandNotFound
+	command.Type = ast.CommandNotFound
 }

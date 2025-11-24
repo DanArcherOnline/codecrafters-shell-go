@@ -2,6 +2,7 @@ package commands
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/codecrafters-io/shell-starter-go/app/files"
 )
@@ -12,29 +13,34 @@ type CdCommand struct {
 }
 
 // Execute changes the current working directory
-func (c *CdCommand) Execute(args []string) (string, error) {
+func (c *CdCommand) Execute(args []string) int {
 	if len(args) == 0 {
-		return "", fmt.Errorf("cd: missing directory argument")
+		fmt.Fprintf(os.Stderr, "cd: missing directory argument\n")
+		return 1
 	}
 
 	if len(args) > 1 {
-		return "", fmt.Errorf("cd: too many arguments")
+		fmt.Fprintf(os.Stderr, "cd: too many arguments\n")
+		return 1
 	}
 
 	targetPath := args[0]
 
 	exists := c.fileService.FileExists(targetPath)
 	if !exists {
-		return "", fmt.Errorf("cd: %s: No such file or directory", targetPath)
+		fmt.Fprintf(os.Stderr, "cd: %s: No such file or directory\n", targetPath)
+		return 1
 	}
 
 	if !c.fileService.IsDirectory(targetPath) {
-		return "", fmt.Errorf("cd: %s: Not a directory", targetPath)
+		fmt.Fprintf(os.Stderr, "cd: %s: Not a directory\n", targetPath)
+		return 1
 	}
 
 	if err := c.fileService.ChangeWorkingDirctory(targetPath); err != nil {
-		return "", fmt.Errorf("cd: %s: %v", targetPath, err)
+		fmt.Fprintf(os.Stderr, "cd: %s: %v\n", targetPath, err)
+		return 1
 	}
 
-	return "", nil
+	return 0
 }

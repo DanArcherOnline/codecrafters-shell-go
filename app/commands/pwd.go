@@ -9,15 +9,18 @@ import (
 type PwdCommand struct{}
 
 // Execute prints the current working directory
-func (p *PwdCommand) Execute(args []string) (string, error) {
+func (p *PwdCommand) Execute(args []string) int {
 	if len(args) > 0 {
-		return "", fmt.Errorf("pwd: too many arguments")
+		fmt.Fprintf(os.Stderr, "pwd: too many arguments\n")
+		return 1
 	}
 
 	dir, err := os.Getwd()
 	if err != nil {
-		return "", fmt.Errorf("pwd: %v", err)
+		fmt.Fprintf(os.Stderr, "pwd: %v\n", err)
+		return 1
 	}
 
-	return dir, nil
+	fmt.Fprintf(os.Stdout, "%s\n", dir)
+	return 0
 }

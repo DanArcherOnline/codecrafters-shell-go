@@ -21,6 +21,7 @@ const (
 	RedirectionErr
 	AppendOut
 	AppendErr
+	PipelineOperator
 )
 
 // QuotingState is used internally during tokenization to track quoting state
@@ -95,11 +96,22 @@ func (t *Lexer) processChar(char rune) {
 			t.currentLexeme.WriteRune(char)
 		}
 
+	case t.isPipelineOperator(char):
+		t.commitCurrentToken()
+		t.tokens = append(t.tokens, Token{
+			Type:   PipelineOperator,
+			Lexeme: string(char),
+		})
+
 	case t.isWordDelimiter(char):
 		t.commitCurrentToken()
 	default:
 		t.currentLexeme.WriteRune(char)
 	}
+}
+
+func (t *Lexer) isPipelineOperator(char rune) bool {
+	return char == '|' && t.quotingState == Unquoted && !t.inEscape
 }
 
 func (t *Lexer) isPotentialRedirectionChar(char rune) bool {

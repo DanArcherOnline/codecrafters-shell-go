@@ -2,31 +2,35 @@ package commands
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/codecrafters-io/shell-starter-go/app/files"
 )
 
 // TypeCommand implements the type builtin command
 type TypeCommand struct {
-	commands    *Commands
+	commands    *BuiltInCommandRegistry
 	fileService *files.FileService
 }
 
 // Execute describes the type of a command (builtin or external)
-func (t *TypeCommand) Execute(args []string) (string, error) {
+func (t *TypeCommand) Execute(args []string) int {
 	if len(args) == 0 {
-		return "", nil
+		return 0
 	}
 
 	commandName := args[0]
 
 	if t.commands.Exists(commandName) {
-		return fmt.Sprintf("%s is a shell builtin", commandName), nil
+		fmt.Fprintf(os.Stdout, "%s is a shell builtin\n", commandName)
+		return 0
 	}
 
 	if execPath, found := t.fileService.FindExecutableInPath(commandName); found {
-		return fmt.Sprintf("%s is %s", commandName, execPath), nil
+		fmt.Fprintf(os.Stdout, "%s is %s\n", commandName, execPath)
+		return 0
 	}
 
-	return fmt.Sprintf("%s: not found", commandName), nil
+	fmt.Fprintf(os.Stdout, "%s: not found\n", commandName)
+	return 0
 }

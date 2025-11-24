@@ -3,6 +3,8 @@ package execute
 import (
 	"os"
 	"strings"
+
+	"github.com/codecrafters-io/shell-starter-go/app/execute/ast"
 )
 
 const (
@@ -19,16 +21,23 @@ func NewExpander() *Expander {
 }
 
 // Expand processes all tokens, expanding tildes
-// Modifies the AST in place for efficiency
-func (e *Expander) Expand(ast *AbstractSyntaxTree) {
-	e.expandArgs(ast.Args)
-	e.expandRedirections(ast.Redirections)
+func (e *Expander) Expand(astTree *ast.AbstractSyntaxTree) {
+	switch root := astTree.Root.(type) {
+	case *ast.PipelineStatement:
+		for _, command := range root.Commands {
+			e.expandArgs(command.Args)
+			e.expandRedirectionNodes(command.Redirections)
+		}
+	case *ast.CommandNode:
+		e.expandArgs(root.Args)
+		e.expandRedirectionNodes(root.Redirections)
+	}
 }
 
-func (e *Expander) expandRedirections(redirections []Redirection) {
-	for i := range redirections {
-		if e.shouldExpandTilde(redirections[i].Target) {
-			redirections[i].Target = e.expandTilde(redirections[i].Target)
+func (e *Expander) expandRedirectionNodes(redirectionNodes []*ast.RedirectionNode) {
+	for _, node := range redirectionNodes {
+		if e.shouldExpandTilde(node.Target) {
+			node.Target = e.expandTilde(node.Target)
 		}
 	}
 }

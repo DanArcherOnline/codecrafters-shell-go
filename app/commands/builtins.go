@@ -4,7 +4,7 @@ import "github.com/codecrafters-io/shell-starter-go/app/files"
 
 // Command defines the interface for builtin commands
 type Command interface {
-	Execute(args []string) (out string, err error)
+	Execute(args []string) int
 }
 
 // HistoryProvider defines the interface for accessing command history
@@ -18,16 +18,16 @@ type HistoryProvider interface {
 	AppendHistoryToFile(filePath string) error
 }
 
-// Commands manages the builtin command registry
-type Commands struct {
+// BuiltInCommandRegistry manages the builtin command registry
+type BuiltInCommandRegistry struct {
 	registry       map[string]Command
 	historyManager HistoryProvider
 	fileService    *files.FileService
 }
 
-// NewCommands creates a new commands registry with all builtins registered
-func NewCommands(historyManager HistoryProvider, fileService *files.FileService, onExit func()) *Commands {
-	c := &Commands{
+// NewBuiltInCommandRegistry creates a new commands registry with all builtins registered
+func NewBuiltInCommandRegistry(historyManager HistoryProvider, fileService *files.FileService, onExit func()) *BuiltInCommandRegistry {
+	c := &BuiltInCommandRegistry{
 		registry:       make(map[string]Command),
 		historyManager: historyManager,
 		fileService:    fileService,
@@ -36,7 +36,7 @@ func NewCommands(historyManager HistoryProvider, fileService *files.FileService,
 	return c
 }
 
-func (c *Commands) registerBuiltins(onExit func()) {
+func (c *BuiltInCommandRegistry) registerBuiltins(onExit func()) {
 	c.registry["exit"] = &ExitCommand{onExit: onExit}
 	c.registry["echo"] = &EchoCommand{}
 	c.registry["type"] = &TypeCommand{commands: c, fileService: c.fileService}
@@ -48,19 +48,19 @@ func (c *Commands) registerBuiltins(onExit func()) {
 }
 
 // Get retrieves a builtin command by name
-func (c *Commands) Get(name string) (Command, bool) {
+func (c *BuiltInCommandRegistry) Get(name string) (Command, bool) {
 	cmd, exists := c.registry[name]
 	return cmd, exists
 }
 
 // Exists checks if a command is a builtin
-func (c *Commands) Exists(name string) bool {
+func (c *BuiltInCommandRegistry) Exists(name string) bool {
 	_, exists := c.registry[name]
 	return exists
 }
 
 // GetAll returns a list of all builtin command names
-func (c *Commands) GetAll() []string {
+func (c *BuiltInCommandRegistry) GetAll() []string {
 	names := make([]string, 0, len(c.registry))
 	for name := range c.registry {
 		names = append(names, name)

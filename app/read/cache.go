@@ -14,14 +14,14 @@ import (
 // AutoCompleterCache manages the cache of commands for auto-completion
 type AutoCompleterCache struct {
 	cacheTrie   *trie.Trie
-	commands    *commands.Commands
+	commands    *commands.BuiltInCommandRegistry
 	fileService *files.FileService
 	lastPath    string
 	dirModTimes map[string]time.Time
 }
 
 // NewAutoCompleterCache creates a new cache initialized with builtin commands
-func NewAutoCompleterCache(cmds *commands.Commands, fileService *files.FileService) *AutoCompleterCache {
+func NewAutoCompleterCache(cmds *commands.BuiltInCommandRegistry, fileService *files.FileService) *AutoCompleterCache {
 	cache := &AutoCompleterCache{
 		cacheTrie:   trie.New(),
 		commands:    cmds,

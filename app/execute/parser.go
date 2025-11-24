@@ -2,32 +2,9 @@ package execute
 
 import (
 	"fmt"
+
+	"github.com/codecrafters-io/shell-starter-go/app/execute/ast"
 )
-
-// RedirectionType represents the type of I/O operation
-type RedirectionType int
-
-const (
-	RedirOverwrite RedirectionType = iota
-	RedirAppend
-)
-
-// Redirection defines a single I/O redirection rule
-type Redirection struct {
-	FD     int             // File Descriptor being redirected (0, 1, or 2)
-	Op     RedirectionType // The type of operation (e.g., Append, Overwrite)
-	Target string          // The filename or path specified by the user
-}
-
-// AbstractSyntaxTree represents a single simple command unit in the AST.
-// This is the primary output structure of the Parser.
-type AbstractSyntaxTree struct {
-	Name         string        // The command name (e.g., "echo", "ls")
-	Args         []string      // The list of arguments, post-tokenization
-	Type         CommandType   // The type of command (e.g., Builtin, External, Unknown)
-	FilePath     string        // The path to the command file (for external commands)
-	Redirections []Redirection // A list of all I/O redirections for this command
-}
 
 // Parser converts tokens into a CommandNode AST
 type Parser struct{}
@@ -38,16 +15,73 @@ func NewParser() *Parser {
 }
 
 // Parse converts tokens into an Abstract Syntax Tree (AST)
-func (p *Parser) Parse(tokens []Token) (*AbstractSyntaxTree, error) {
+func (p *Parser) Parse(tokens []Token) (*ast.AbstractSyntaxTree, error) {
 	if len(tokens) == 0 {
 		return nil, fmt.Errorf("no tokens to parse")
 	}
 
+	pipelineIndexes := p.findPipelineOperatorIndexes(tokens)
+	if len(pipelineIndexes) == 0 {
+		commandNode, err := p.parseCommand(tokens)
+		if err != nil {
+			return nil, err
+		}
+		return &ast.AbstractSyntaxTree{
+			Root: commandNode,
+		}, nil
+	}
+
+	commandTokenGroups := p.splitTokensAtIndexes(tokens, pipelineIndexes)
+
+	var commands []*ast.CommandNode
+	for _, commandTokens := range commandTokenGroups {
+		commandNode, err := p.parseCommand(commandTokens)
+		if err != nil {
+			return nil, err
+		}
+		commands = append(commands, commandNode)
+	}
+
+	pipeline := &ast.PipelineStatement{
+		Commands: commands,
+	}
+
+	astTree := &ast.AbstractSyntaxTree{
+		Root: pipeline,
+	}
+	return astTree, nil
+}
+
+func (p *Parser) findPipelineOperatorIndexes(tokens []Token) []int {
+	var indexes []int
+	for i, token := range tokens {
+		if token.Type == PipelineOperator {
+			indexes = append(indexes, i)
+		}
+	}
+	return indexes
+}
+
+func (p *Parser) splitTokensAtIndexes(tokens []Token, pipelineIndexes []int) [][]Token {
+	var segments [][]Token
+	start := 0
+
+	for _, index := range pipelineIndexes {
+		segments = append(segments, tokens[start:index])
+		start = index + 1
+	}
+
+	segments = append(segments, tokens[start:])
+	return segments
+}
+
+func (p *Parser) parseCommand(tokens []Token) (*ast.CommandNode, error) {
 	firstRedirIndex := p.findFirstRedirect(tokens)
 
 	if tokens[0].Type != TokenWord {
 		return nil, fmt.Errorf("expected command name as first token, got: %v", tokens[0].Type)
 	}
+
 	commandName := tokens[0].Lexeme
 
 	args, err := p.extractArgs(tokens, firstRedirIndex)
@@ -55,29 +89,29 @@ func (p *Parser) Parse(tokens []Token) (*AbstractSyntaxTree, error) {
 		return nil, err
 	}
 
-	redirections, err := p.extractRedirections(firstRedirIndex, tokens)
+	redirectionNodes, err := p.extractRedirectionNodes(firstRedirIndex, tokens)
 	if err != nil {
 		return nil, err
 	}
 
-	return &AbstractSyntaxTree{
+	return &ast.CommandNode{
 		Name:         commandName,
 		Args:         args,
-		Redirections: redirections,
+		Redirections: redirectionNodes,
 	}, nil
 }
 
-func (p *Parser) extractRedirections(firstRedirIndex int, tokens []Token) ([]Redirection, error) {
-	var redirections []Redirection
+func (p *Parser) extractRedirectionNodes(firstRedirIndex int, tokens []Token) ([]*ast.RedirectionNode, error) {
+	var redirectionNodes []*ast.RedirectionNode
 	if firstRedirIndex >= 0 {
 		redirectionTokens := tokens[firstRedirIndex:]
-		parsedRedirs, err := p.parseRedirections(redirectionTokens)
+		parsedNodes, err := p.parseRedirectionNodes(redirectionTokens)
 		if err != nil {
 			return nil, err
 		}
-		redirections = parsedRedirs
+		redirectionNodes = parsedNodes
 	}
-	return redirections, nil
+	return redirectionNodes, nil
 }
 
 func (*Parser) extractArgs(tokens []Token, firstRedirIndex int) ([]string, error) {
@@ -110,8 +144,8 @@ func (p *Parser) isRedirectionToken(tokenType TokenType) bool {
 		tokenType == AppendOut || tokenType == AppendErr
 }
 
-func (p *Parser) parseRedirections(redirectionTokens []Token) ([]Redirection, error) {
-	var redirections []Redirection
+func (p *Parser) parseRedirectionNodes(redirectionTokens []Token) ([]*ast.RedirectionNode, error) {
+	var redirectionNodes []*ast.RedirectionNode
 
 	for i := 0; i < len(redirectionTokens); i += 2 {
 		if i+1 >= len(redirectionTokens) {
@@ -121,33 +155,18 @@ func (p *Parser) parseRedirections(redirectionTokens []Token) ([]Redirection, er
 		redirToken := redirectionTokens[i]
 		filePathToken := redirectionTokens[i+1]
 
-		redirection, err := p.createRedir(redirToken, filePathToken)
+		redirectionNode, err := p.createRedirectionNode(redirToken, filePathToken)
 		if err != nil {
 			return nil, err
 		}
 
-		redirections = append(redirections, redirection)
+		redirectionNodes = append(redirectionNodes, redirectionNode)
 	}
 
-	return redirections, nil
+	return redirectionNodes, nil
 }
 
-func (p *Parser) createRedir(redirToken Token, filePathToken Token) (Redirection, error) {
-	err := p.validateRedirData(redirToken, filePathToken)
-	if err != nil {
-		return Redirection{}, err
-	}
-
-	filePath := filePathToken.Lexeme
-
-	redirection, err := p.tokenToRedirection(redirToken.Type, filePath)
-	if err != nil {
-		return Redirection{}, err
-	}
-	return redirection, nil
-}
-
-func (p *Parser) validateRedirData(redirToken Token, filePathToken Token) error {
+func (p *Parser) validateRedirectionData(redirToken Token, filePathToken Token) error {
 	if !p.isRedirectionToken(redirToken.Type) {
 		return fmt.Errorf("expected redirection operator, got token: %s", redirToken.Lexeme)
 	}
@@ -158,17 +177,45 @@ func (p *Parser) validateRedirData(redirToken Token, filePathToken Token) error 
 	return nil
 }
 
-func (p *Parser) tokenToRedirection(tokenType TokenType, target string) (Redirection, error) {
+func (p *Parser) createRedirectionNode(redirToken Token, filePathToken Token) (*ast.RedirectionNode, error) {
+	err := p.validateRedirectionData(redirToken, filePathToken)
+	if err != nil {
+		return nil, err
+	}
+
+	filePath := filePathToken.Lexeme
+
+	redirectionNode, err := p.tokenToRedirectionNode(redirToken.Type, filePath)
+	if err != nil {
+		return nil, err
+	}
+	return redirectionNode, nil
+}
+
+func (p *Parser) tokenToRedirectionNode(tokenType TokenType, target string) (*ast.RedirectionNode, error) {
+	var fd int
+	var op ast.RedirectionType
+
 	switch tokenType {
 	case RedirectionOut:
-		return Redirection{FD: 1, Op: RedirOverwrite, Target: target}, nil
+		fd = 1
+		op = ast.RedirOverwrite
 	case AppendOut:
-		return Redirection{FD: 1, Op: RedirAppend, Target: target}, nil
+		fd = 1
+		op = ast.RedirAppend
 	case RedirectionErr:
-		return Redirection{FD: 2, Op: RedirOverwrite, Target: target}, nil
+		fd = 2
+		op = ast.RedirOverwrite
 	case AppendErr:
-		return Redirection{FD: 2, Op: RedirAppend, Target: target}, nil
+		fd = 2
+		op = ast.RedirAppend
 	default:
-		return Redirection{}, fmt.Errorf("unsupported redirection token type: %v", tokenType)
+		return nil, fmt.Errorf("unsupported redirection token type: %v", tokenType)
 	}
+
+	return &ast.RedirectionNode{
+		FD:     fd,
+		Op:     op,
+		Target: target,
+	}, nil
 }

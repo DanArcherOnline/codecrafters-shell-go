@@ -15,7 +15,7 @@ import (
 type DependencyInjectionContainer struct {
 	HistoryManager     *read.HistoryManager
 	Lifecycle          *lifecycle.LifeCycle
-	Commands           *commands.Commands
+	Commands           *commands.BuiltInCommandRegistry
 	Readline           *readline.Instance
 	Completer          readline.AutoCompleter
 	Reader             *read.Reader
@@ -35,7 +35,7 @@ func NewDependencyInjectionContainer() (*DependencyInjectionContainer, error) {
 	fileService := files.NewFileService()
 	di.HistoryManager = read.NewHistoryManager(fileService)
 	di.Lifecycle = lifecycle.NewLifeCycle(di.HistoryManager, fileService)
-	di.Commands = commands.NewCommands(di.HistoryManager, fileService, di.Lifecycle.OnExit)
+	di.Commands = commands.NewBuiltInCommandRegistry(di.HistoryManager, fileService, di.Lifecycle.OnExit)
 
 	rl, err := read.NewReadline()
 	if err != nil {
@@ -50,7 +50,11 @@ func NewDependencyInjectionContainer() (*DependencyInjectionContainer, error) {
 	di.Parser = execute.NewParser()
 	di.Expander = execute.NewExpander()
 	di.CommandLookup = execute.NewCommandLookup(di.Commands, fileService)
-	di.RedirectionHandler = execute.NewRedirectionHandler(fileService)
+
+	redirectionConfigurator := execute.NewRedirectionConfigurator(fileService)
+	commandFactory := execute.NewCommandFactory(di.Commands)
+	di.RedirectionHandler = execute.NewRedirectionHandler(redirectionConfigurator, commandFactory)
+
 	di.ProcessManager = execute.NewProcessManager()
 	di.Executor = execute.NewExecutor(
 		di.Lexer,

@@ -2,6 +2,7 @@ package commands
 
 import (
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 )
@@ -14,20 +15,31 @@ const (
 
 // HistoryCommand implements the history builtin command
 type HistoryCommand struct {
-	commands *Commands
+	commands *BuiltInCommandRegistry
 }
 
 // Execute runs the history command
-func (h *HistoryCommand) Execute(args []string) (string, error) {
+func (h *HistoryCommand) Execute(args []string) int {
 	if len(args) > 2 {
-		return "", fmt.Errorf("history: too many arguments")
+		fmt.Fprintf(os.Stderr, "history: too many arguments\n")
+		return 1
 	}
 
 	if len(args) == 2 {
-		return "", h.handleHistoryFile(args[0], args[1])
+		err := h.handleHistoryFile(args[0], args[1])
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "history: %v\n", err)
+			return 1
+		}
+		return 0
 	}
 
-	return h.displayHistory(args)
+	err := h.displayHistory(args)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "history: %v\n", err)
+		return 1
+	}
+	return 0
 }
 
 func (h *HistoryCommand) handleHistoryFile(flag, filePath string) error {
@@ -43,15 +55,16 @@ func (h *HistoryCommand) handleHistoryFile(flag, filePath string) error {
 	return fmt.Errorf("history: invalid flag: %s", flag)
 }
 
-func (h *HistoryCommand) displayHistory(args []string) (string, error) {
+func (h *HistoryCommand) displayHistory(args []string) error {
 	history := h.commands.historyManager.GetHistory()
 	count, err := determineCommandCount(args, len(history))
 	if err != nil {
-		return "", err
+		return fmt.Errorf("history: %v", err)
 	}
 
 	startIndex := calculateStartIndex(len(history), count)
-	return formatHistoryOutput(history, startIndex), nil
+	fmt.Fprintf(os.Stdout, "%s", formatHistoryOutput(history, startIndex))
+	return nil
 }
 
 func determineCommandCount(args []string, totalHistoryCount int) (int, error) {
@@ -87,5 +100,5 @@ func formatHistoryOutput(history []string, startIndex int) string {
 	for i := startIndex; i < len(history); i++ {
 		fmt.Fprintf(&output, "    %d %s\n", i+1, history[i])
 	}
-	return strings.TrimRight(output.String(), "\n")
+	return output.String()
 }

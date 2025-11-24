@@ -7,13 +7,13 @@ import (
 // Executor orchestrates the EXECUTE phase of REPL
 // Pipeline: Tokenize → Parse → Expand → Resolve → Run
 type Executor struct {
-	lexer              *Lexer
-	parser             *Parser
-	expander           *Expander
-	commandLookup      *CommandLookup
-	redirectionHandler *RedirectionHandler
-	processManager     *ProcessManager
-	commands           *commands.Commands
+	lexer                  *Lexer
+	parser                 *Parser
+	expander               *Expander
+	commandLookup          *CommandLookup
+	redirectionHandler     *RedirectionHandler
+	processManager         *ProcessManager
+	builtInCommandRegistry *commands.BuiltInCommandRegistry
 }
 
 // NewExecutor creates a new executor for the EXECUTE phase.
@@ -24,16 +24,16 @@ func NewExecutor(
 	commandLookup *CommandLookup,
 	redirectionHandler *RedirectionHandler,
 	processManager *ProcessManager,
-	cmds *commands.Commands,
+	builtInCommandRegistry *commands.BuiltInCommandRegistry,
 ) *Executor {
 	return &Executor{
-		lexer:              lexer,
-		parser:             parser,
-		expander:           expander,
-		commandLookup:      commandLookup,
-		redirectionHandler: redirectionHandler,
-		processManager:     processManager,
-		commands:           cmds,
+		lexer:                  lexer,
+		parser:                 parser,
+		expander:               expander,
+		commandLookup:          commandLookup,
+		redirectionHandler:     redirectionHandler,
+		processManager:         processManager,
+		builtInCommandRegistry: builtInCommandRegistry,
 	}
 }
 
@@ -59,13 +59,15 @@ func (e *Executor) Execute(input string) *CommandFailure {
 	// Step 4: Command Lookup - Determine the type of command and its path
 	e.commandLookup.DetermineCommandType(ast)
 
-	executable, err := e.redirectionHandler.HandleRedirections(ast, e.commands)
+	// Step 5: Handle Redirections - Create an ExecutableCommand from the AST
+	executable, err := e.redirectionHandler.HandleRedirections(ast)
 	if err != nil {
 		return &CommandFailure{
 			Message: err.Error(),
 		}
 	}
 
-	return e.processManager.exec(executable)
+	// Step 6: Execute - Execute the ExecutableCommand
+	return e.processManager.Execute(executable)
 
 }
